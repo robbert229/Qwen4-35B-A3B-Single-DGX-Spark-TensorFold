@@ -16,7 +16,7 @@ Patch 0017 re-quantizes them at load (E4M3, one UE8M0 scale per 32 inputs, no co
 existing MXFP8 kernels read them. Same Spark, `start.sh` defaults, `tools/bench.py`: one stream decodes 60.9 to 76.4 tok/s code (+25%) and 56.2 to 72.0 sampled
 chat (+28%); without drafts (256 tokens, greedy) 33.4 to 43.2 tok/s, with MTP drafts 54.5 to 67.6. `all` (the `lm_head` too): 47.8 without drafts, 65.1 with.
 Prefill about 4% slower (3,824-4,118 to 3,670-3,926 tok/s from 6k to 100k tokens; `PROMPT_MX128` on or off the same), the model 1.7 GiB smaller, load time the
-same. Not the checkpoint's bits: GSM8K (first 300, greedy, thinking off) 292 against 294, `exact.py` PASS, `toolcheck.py` 3/3, the 199,741-token needle found.
+same. Not the checkpoint's bits: GSM8K (first 300, greedy, thinking off) 292 against 294. `bench_streams.py` with the image `start.sh` builds: one stream 79.2 tok/s prose (59.4) and 76.5 code (61.1), five streams 307.3 and 299.1 total (243.5, 249.5), prefill 3,574 to 3,975 tok/s (3,718 to 4,127); `exact.py` (and `--pad 3000`), `toolcheck.py` 3/3, `visioncheck.py`, `prompt_reuse.py 30000` and the 199,741-token needle pass.
 `TF_FLASHNEXT_DENSE_MXFP8=0` restores the bf16 projections. Tried and dropped (no change, bits identical): 2 or 1 warps a block and a 4-deep pipeline in the
 FP8 expert decode kernel, `TF_FLASHNEXT_DECODE_GRAPH=1`, `TF_FLASHNEXT_CONFIDENCE` -0.3 / -0.5 / -0.6.
 

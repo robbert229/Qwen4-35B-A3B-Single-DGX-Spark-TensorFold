@@ -41,35 +41,35 @@ geometry. "Flash Next" in setting names (`TF_FLASHNEXT_*`), file names and patch
 ## Performance
 
 `tools/bench_streams.py` against `./start.sh` with its defaults (262,144-token window, 5 requests at once, fp8 KV, vision on, MTP drafts; TensorFold v1.2.7
-with patches `0001` to `0016`, the qwen4-35b-a3b build), one DGX Spark (GB10), 2026-12-03. Greedy, 256 tokens a stream, every stream the same prompt, median of 3;
-prefill on fresh random prose:
+with patches `0001` to `0017`, the qwen4-35b-a3b build, dense projections in MXFP8), one DGX Spark (GB10), 2026-12-04. Greedy, 256 tokens a stream, every
+stream the same prompt, median of 3; prefill on fresh random prose. In brackets: the same with the projections in bf16 (patches `0001` to `0016`, 2026-12-03):
 
 | Streams | Decode prose (total tok/s) | per stream | Decode code (total tok/s) | per stream | TTFT |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 59.4 | 59.4 | 61.1 | 61.1 | 45 ms |
-| 2 | 112.6 | 56.3 | 115.2 | 57.6 | 69 ms |
-| 3 | 161.0 | 53.7 | 165.0 | 55.0 | 91 ms |
-| 4 | 204.7 | 51.2 | 210.2 | 52.6 | 115 ms |
-| 5 | 243.5 | 48.7 | 249.5 | 49.9 | 137 ms |
+| 1 | 79.2 (59.4) | 79.2 | 76.5 (61.1) | 76.5 | 40 ms |
+| 2 | 145.1 (112.6) | 72.6 | 140.9 (115.2) | 70.5 | 59 ms |
+| 3 | 205.6 (161.0) | 68.5 | 200.3 (165.0) | 66.8 | 81 ms |
+| 4 | 260.7 (204.7) | 65.2 | 253.2 (210.2) | 63.3 | 100 ms |
+| 5 | 307.3 (243.5) | 61.5 | 299.1 (249.5) | 59.8 | 118 ms |
 
-| Prompt | 3,967 | 7,895 | 15,745 | 31,448 | 62,850 | 125,725 |
+| Prompt | 3,971 | 7,904 | 15,755 | 31,461 | 62,857 | 125,749 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Prefill (tok/s) | 4,064 | 4,127 | 4,101 | 4,074 | 3,964 | 3,718 |
-| Time to first token | 0.98 s | 1.92 s | 3.85 s | 7.73 s | 15.88 s | 33.89 s |
+| Prefill (tok/s) | 3,913 (4,064) | 3,975 (4,127) | 3,939 (4,101) | 3,908 (4,074) | 3,812 (3,964) | 3,574 (3,718) |
+| Time to first token | 1.01 s | 1.99 s | 4.01 s | 8.06 s | 16.50 s | 35.23 s |
 
-A 199,741-token prompt prefills in 60.0 s. These numbers were not measured
+A 199,741-token prompt prefills in 62.1 s (60.0 s in bf16). These numbers were not measured
 with sparkDash, and `tools/bench_streams.py` uses its own, shorter prompts and does not turn thinking off for code: compare them only with numbers taken the
 same way. MTP drafts pay only when they are accepted, so decode speed depends on the text.
 
 ### Dense projections in MXFP8 (patch 0017, default since 2026-12-04)
 
-The tables above serve the dense projections in bf16, as the checkpoint ships them. A one-stream profile (nsys, `"draft": false`, 29.4 ms a token, launch gaps
+The checkpoint ships its dense projections in bf16. A one-stream profile (nsys, `"draft": false`, 29.4 ms a token, launch gaps
 about 0.3 us) put 85% of decode in projections already running at 205-240 GB/s, about the GB10's practical bandwidth: the DeltaNet in-projection 6.5 ms a token,
 the `lm_head` 4.2 ms, the FP8 experts 6.0 ms, the out-projection 3.3 ms, the hyper-connections 3.9 ms, attention qkv 1.7 ms. Qwen's FP8 release keeps every dense
 projection and the `lm_head` in bf16 (NVIDIA's Flash Next checkpoint ships them in MXFP8), so the lever is bytes, not kernels: more or fewer warps a block and a
 deeper pipeline in the FP8 expert kernel, `TF_FLASHNEXT_DECODE_GRAPH=1` and the draft stop rule were each measured and changed nothing.
-`TF_FLASHNEXT_DENSE_MXFP8=1` (the default) re-quantizes those projections at load to MXFP8 and runs them on the MXFP8 kernels. `tools/bench.py` against
-`./start.sh` defaults on the same Spark, bf16 then MXFP8:
+`TF_FLASHNEXT_DENSE_MXFP8=1` (the default) re-quantizes those projections at load to MXFP8 and runs them on the MXFP8 kernels (+26% to +33% decode in the tables above). An A/B
+of the same binary, `tools/bench.py` against `./start.sh` defaults on the same Spark, bf16 then MXFP8:
 
 | | bf16 (`TF_FLASHNEXT_DENSE_MXFP8=0`) | MXFP8 (`1`, default) |
 | --- | ---: | ---: |
@@ -97,6 +97,9 @@ square in this image."), `tools/prompt_reuse.py 30000` (worst 99.2%), a 199,741-
 (16 checks), and live `tool_choice: "required"`, a named function and a `response_format` JSON schema. `zig build test-cuda-host` built for either geometry
 fails only on the three test files that fail to compile on the unpatched v1.2.7 + `0001` to `0013` tree too (`contract_nvfp4_fact.zig`, `cuda_split_lane_test.zig`,
 `cuda_window_graph_test.zig`); every test that builds passes, the new fp32-scale loader and `config.json` tests included.
+With patch `0017` (2026-12-04, the image built by `./start.sh` from scratch, same defaults): `tools/exact.py` (505 drafts accepted) and `--pad 3000`,
+`tools/toolcheck.py` 3/3, `tools/visioncheck.py` ("There is a red circle and a blue square."), `tools/prompt_reuse.py 30000` (worst 99.3%) and the
+199,741-token needle (prefill 62.1 s) all pass again.
 
 **Not run on Qwen4-35B-A3B yet:** video and PDF parts, `KV_DTYPE=bf16`, the sampled-exactness check, and the opt-in switches (`TF_FLASHNEXT_GDN_WY`, `QSA_TC`, `MOE_B16`).
 `0005` (video) has not been run on a Spark at all: it compiles (`zig build check-native-cuda-host`, zig 0.17.0) and its library builds (`zig build video`), but no
