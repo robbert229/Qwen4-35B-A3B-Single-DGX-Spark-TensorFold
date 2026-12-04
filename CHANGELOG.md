@@ -1,13 +1,24 @@
 # Changelog
 
 Newest first. This fork serves one model, Qwen4-35B-A3B (`Qwen/Qwen4-35B-A3B-FP8`), on one DGX Spark. The image is `tensorfold-qwen4-a3b:v1.2.7-93a2e93`,
-built by `scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`) plus `patches/` (0001 to 0016) for Qwen4-35B-A3B's geometry.
+built by `scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`) plus `patches/` (0001 to 0017) for Qwen4-35B-A3B's geometry.
 
 It is a fork of Mia's AI Lab's [Qwen3.8 Flash Next recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold). Entries dated
 before 2026-12-03 are that recipe's history and describe Qwen3.8 Flash Next, not this fork's model; they are kept for the engine and patch history
 Qwen4-35B-A3B builds on.
 
 ## Unreleased
+
+**2026-12-04: patch 0017: the bf16 dense projections in MXFP8 (`TF_FLASHNEXT_DENSE_MXFP8`, the recipe's default `1`).**
+A one-stream decode profile (nsys, 29.4 ms a token without drafts, 1,115 kernels, launch gaps about 0.3 us) put 85% of the time in projections already at
+205-240 GB/s: Qwen's FP8 release keeps every dense projection and the `lm_head` in bf16, so one stream reads about as many bytes a token as Flash Next does.
+Patch 0017 re-quantizes them at load (E4M3, one UE8M0 scale per 32 inputs, no code saturated) and packs them as MXFP8 checkpoints' projections, so the
+existing MXFP8 kernels read them. Same Spark, `start.sh` defaults, `tools/bench.py`: one stream decodes 60.9 to 76.4 tok/s code (+25%) and 56.2 to 72.0 sampled
+chat (+28%); without drafts (256 tokens, greedy) 33.4 to 43.2 tok/s, with MTP drafts 54.5 to 67.6. `all` (the `lm_head` too): 47.8 without drafts, 65.1 with.
+Prefill about 4% slower (3,824-4,118 to 3,670-3,926 tok/s from 6k to 100k tokens; `PROMPT_MX128` on or off the same), the model 1.7 GiB smaller, load time the
+same. Not the checkpoint's bits: GSM8K (first 300, greedy, thinking off) 292 against 294, `exact.py` PASS, `toolcheck.py` 3/3, the 199,741-token needle found.
+`TF_FLASHNEXT_DENSE_MXFP8=0` restores the bf16 projections. Tried and dropped (no change, bits identical): 2 or 1 warps a block and a 4-deep pipeline in the
+FP8 expert decode kernel, `TF_FLASHNEXT_DECODE_GRAPH=1`, `TF_FLASHNEXT_CONFIDENCE` -0.3 / -0.5 / -0.6.
 
 **2026-12-03: documentation: this fork serves Qwen4-35B-A3B only.**
 The README, CREDITS, NOTICE, `docs/` and the GitHub templates now describe Qwen4-35B-A3B alone. Qwen3.8 Flash Next's performance tables, checks, memory
