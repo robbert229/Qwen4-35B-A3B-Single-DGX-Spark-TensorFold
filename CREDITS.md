@@ -150,7 +150,7 @@ This recipe no longer applies those patches (the serving path is the Zig engine)
   [#90](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/pull/90), the video patch for the CUDA
   engine: `patches/0005` is theirs, re-based onto TensorFold v1.2.7 by MiaAI-Lab (the field layout had moved and the patch
   had to be re-split), with `VIDEO=1`, the pinned FFmpeg build and the tests MiaAI-Lab's.
-- **Qwen4-35B-A3B support** (patches `0014` to `0016`, `CHECKPOINT=fp8`, `TF_FLASHNEXT_GEOMETRY`, `scripts/compat_view.py` and
+- **Qwen4-35B-A3B support** (patches `0014` to `0017`, `CHECKPOINT=fp8`, `TF_FLASHNEXT_GEOMETRY`, `scripts/compat_view.py` and
   `tools/test_compat_view.py`): written for this fork with Claude Code. Patch `0014`'s `qwen4_moe` alias is TensorFold's own
   (`canonicalModelType`, TensorFold `main` commit `54c7d03a` by Ash Hart and the TensorFold contributors), backported to v1.2.7; the geometry
   switch and the fp32-scale FP8 loader extend TensorFold's Flash Next CUDA engine and its `Fp8Experts` loader, which are upstream's.
