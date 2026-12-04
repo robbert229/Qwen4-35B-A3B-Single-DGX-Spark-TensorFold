@@ -5,7 +5,8 @@ Every prompt is fresh random prose (a new seed per run), so the prompt cache nev
 opening, which every prompt shares (44 tokens on v1.1.4), and each prompt looks up n-gram rows it has not touched before.
 Reports the server's own prefill seconds, the prefill rate over the tokens it did prefill (prompt minus cached), and decode tokens/s.
 
-Usage: tools/bench.py [label]      (API_URL, default http://127.0.0.1:$PORT with PORT 8888; DECODE_ONLY=1 skips prefill)
+Usage: tools/bench.py [label]      (API_URL, default http://127.0.0.1:$PORT with PORT 8888; DECODE_ONLY=1 skips prefill;
+                                    MODEL, default the id the server lists)
 """
 import json
 import os
@@ -51,6 +52,23 @@ def open_url(req: urllib.request.Request, timeout: float):
         sys.exit(f"cannot reach the server at {API_URL} ({exc.reason}): is it running? (./start.sh)")
 
 
+_MODEL = None
+
+
+def served_model() -> str:
+    """MODEL, else the first id the server lists at /v1/models (SERVED_NAME of the checkpoint start.sh serves), else "default"."""
+    global _MODEL
+    if _MODEL is None:
+        _MODEL = os.environ.get("MODEL")
+        if not _MODEL:
+            try:
+                with urllib.request.urlopen(API_URL + "/v1/models", timeout=30) as r:
+                    _MODEL = json.load(r)["data"][0]["id"]
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                _MODEL = "default"          # the request itself then says what is wrong with the server
+    return _MODEL
+
+
 def check_fresh(rs: list) -> None:
     """Exit if a prompt of `rs` (results of run) reused more than the template's opening from the prompt cache."""
     assert all(r["cached"] is not None for r in rs), "the server's reply carries no cached-token count: cannot tell whether the prompts are fresh"
@@ -64,7 +82,7 @@ def prefilled(r: dict) -> int:
 
 
 def run(prompt: str, max_tokens: int, temperature=None) -> dict:
-    body = {"model": os.environ.get("MODEL", "Qwen3.8-Flash-Next"), "stream": True, "max_tokens": max_tokens,
+    body = {"model": served_model(), "stream": True, "max_tokens": max_tokens,
             "stream_options": {"include_usage": True}, "messages": [{"role": "user", "content": prompt}]}
     if temperature is not None:
         body["temperature"] = temperature

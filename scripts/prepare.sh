@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Prepare this Spark to serve Qwen3.8-Flash-Next ($QUANT_LABEL; see CHECKPOINT in scripts/config.sh) with TensorFold's Zig engine (tensorfold-native, one GPU):
+# Prepare this Spark to serve the CHECKPOINT of scripts/config.sh (Qwen4-35B-A3B-FP8 by default, or NVIDIA's FP4 of Qwen3.8 Flash Next) with TensorFold's Zig engine (tensorfold-native, one GPU):
 #   1. preflight: docker, the GPU, disk
-#   2. the image: tensorfold-native built from TensorFold (TF_REF) plus patches/*.patch with Zig, on NVIDIA's
+#   2. the image: tensorfold-native built from TensorFold (TF_REF) plus patches/*.patch with Zig for the checkpoint's GEOMETRY, on NVIDIA's
 #      PyTorch container (kernels are embedded in the binary), with libjpeg-turbo, libwebp's decoder and the wheel's
 #      libpdfium (PDF parts, PDF=1) and libtfvideo (video, VIDEO=1) built over a pinned static FFmpeg; pulled prebuilt when a matching tag is reachable (PULL=0 skips
 #      that), else built locally
-#   3. the checkpoint in the Hugging Face cache (~96 GiB for the NVIDIA FP4 default, ~122 GiB for CHECKPOINT=int4), at its pinned revision
-#   4. verify it: every shard its index names is there, and it is a checkpoint format this engine serves (ModelOpt NVFP4 or GPTQ int4)
-#   5. ABLIT=1 only: the Keys overlay's sidecar (~190 MB, gated) and the checkpoint folder with it grafted in (scripts/ablit_view.py)
+#   3. the checkpoint in the Hugging Face cache (~57 GiB for the Qwen FP8 default, ~96 GiB for CHECKPOINT=nvfp4), at its pinned revision
+#   4. verify it: every shard its index names is there, and it is a checkpoint format this engine serves (Qwen4 block-128 FP8, ModelOpt NVFP4 or GPTQ int4)
+#   5. Qwen4 only: the checkpoint folder with the Hugging Face tokenizer of tokenizer-compat/ at its top (scripts/compat_view.py)
+#   6. ABLIT=1 only: the Keys overlay's sidecar (~190 MB, gated) and the checkpoint folder with it grafted in (scripts/ablit_view.py)
 # ./start.sh runs this by itself when needed. Safe to re-run: every step skips work that is already done.
 # Pass --rebuild to rebuild the image from scratch.
 set -euo pipefail
@@ -103,7 +104,7 @@ if [[ $REBUILD -eq 0 && "${PULL:-1}" == 1 && "$built_hash" != "$PATCHES_HASH" ]]
 fi
 if [[ $REBUILD -eq 1 || "$built_hash" != "$PATCHES_HASH" ]]; then
   docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 && [[ $REBUILD -eq 0 ]] || { log "Pulling base image $BASE_IMAGE"; docker pull "$BASE_IMAGE"; }
-  log "Building $IMAGE (TensorFold ${TF_REF:0:12}, Zig $ZIG_VERSION, patches $PATCHES_HASH, TP=1 kernel set)"
+  log "Building $IMAGE (TensorFold ${TF_REF:0:12}, Zig $ZIG_VERSION, patches $PATCHES_HASH, $GEOMETRY geometry, TP=1 kernel set)"
   ctx=$(mktemp -d "$STATE_DIR/build.XXXXXX")
   trap 'rm -rf -- "$ctx"' EXIT
   mkdir -p "$ctx/patches"
@@ -117,7 +118,7 @@ if [[ $REBUILD -eq 1 || "$built_hash" != "$PATCHES_HASH" ]]; then
     --build-arg PYPDFIUM2_WHEEL_URL="$PYPDFIUM2_WHEEL_URL" --build-arg PYPDFIUM2_AARCH64_SHA256="$PYPDFIUM2_AARCH64_SHA256" \
     --build-arg FFMPEG_VERSION="$FFMPEG_VERSION" --build-arg FFMPEG_SHA256="$FFMPEG_SHA256" \
     --build-arg TF_RELEASE_VERSION="$TF_RELEASE_VERSION" --build-arg TF_RELEASE_AARCH64_SHA256="$TF_RELEASE_AARCH64_SHA256" \
-    --build-arg PATCHES_HASH="$PATCHES_HASH" \
+    --build-arg PATCHES_HASH="$PATCHES_HASH" --build-arg TF_FLASHNEXT_GEOMETRY="$GEOMETRY" \
     -f - "$ctx" <<'DOCKERFILE'
 ARG BASE_IMAGE=nvcr.io/nvidia/pytorch:26.07-py3
 FROM ${BASE_IMAGE} AS codecs
@@ -192,8 +193,12 @@ RUN mkdir -p /tmp/ffmpeg && cd /tmp/ffmpeg && \
     cp /opt/ffmpeg/lib/*.a /opt/ffmpeg/share/doc/ffmpeg/objects/ && \
     rm -rf /tmp/ffmpeg
 # fatbins + native + video only: the default install also builds tf-cuda-test, which does not compile on 1.1.4 (contract_controls.cu, w4a8_tests.zig).
+# TF_FLASHNEXT_GEOMETRY (patch 0015) picks the model geometry the Flash Next kernels and host code are compiled for: qwen3.8-flash-next
+# or qwen4-35b-a3b. The build reads it from its environment, which is where a build ARG lands.
 # `video` installs libtfvideo.so to native/lib, where the server's dlopen would find it beside the binary; it moves to libexec/tfvideo, off every candidate
 # path, so only VIDEO=1 (start.sh putting that directory on LD_LIBRARY_PATH) makes a server take video at all.
+ARG TF_FLASHNEXT_GEOMETRY
+RUN test -n "${TF_FLASHNEXT_GEOMETRY}"
 RUN cd /tensorfold && /opt/zig/zig build -Dnvcc=/usr/local/cuda/bin/nvcc -Doptimize=fast -Dffmpeg=/opt/ffmpeg --prefix /opt/tensorfold \
       -j"$(nproc)" fatbins native video && \
     test -x /opt/tensorfold/native/bin/tensorfold-native && test -s /opt/tensorfold/native/lib/libtfvideo.so && \
@@ -216,7 +221,8 @@ COPY --from=grammar /opt/tfrel/lib/libtfgrammar.so /opt/tensorfold/native/lib/li
 COPY --from=grammar /opt/tfrel/LICENSES /opt/tensorfold/share/doc/tensorfold/LICENSES-grammar
 RUN ln -s /opt/tensorfold/native/bin/tensorfold-native /usr/local/bin/tensorfold-native
 ARG PATCHES_HASH
-LABEL tf.patches=${PATCHES_HASH} tf.kernels=embedded
+ARG TF_FLASHNEXT_GEOMETRY
+LABEL tf.patches=${PATCHES_HASH} tf.kernels=embedded tf.geometry=${TF_FLASHNEXT_GEOMETRY}
 ENV HF_HOME=/root/.cache/huggingface CUDA_CACHE_PATH=/cache/nv \
     TENSORFOLD_LIBTURBOJPEG=/opt/tensorfold/lib/libturbojpeg.so.0 TENSORFOLD_LIBWEBP=/opt/tensorfold/lib/libwebpdecoder.so.3 \
     TENSORFOLD_LIBPDFIUM=/opt/tensorfold/lib/libpdfium.so
@@ -257,13 +263,23 @@ log "Checkpoint: $dir/snapshots/$rev ($(du -shL "$dir/snapshots/$rev" | cut -f1)
 log "Verifying the checkpoint"
 CHECK_PY='
 import glob, json, os, sys
-d = sys.argv[1]
+d, geometry = sys.argv[1], sys.argv[2]
 cfg = json.load(open(os.path.join(d, "config.json")))
-if cfg.get("model_type") != "qwen4_exp":
-    sys.exit("model_type is %r, not qwen4_exp" % cfg.get("model_type"))
+mt = cfg.get("model_type")
+want = {"qwen4-35b-a3b": ("qwen4_moe", "qwen4_exp"), "qwen3.8-flash-next": ("qwen4_exp",)}[geometry]
+if mt not in want:
+    sys.exit("model_type is %r, not %s (the image is built for the %s geometry)" % (mt, " or ".join(want), geometry))
 q = cfg.get("quantization_config") or {}
 kind = str(q.get("quant_method", "")).lower()
-if kind == "modelopt":
+if geometry == "qwen4-35b-a3b":
+    t = cfg.get("text_config") or cfg
+    shape = {k: t.get(k) for k in ("hidden_size", "num_hidden_layers", "num_experts", "num_experts_per_tok", "num_attention_heads")}
+    if shape != {"hidden_size": 2048, "num_hidden_layers": 40, "num_experts": 256, "num_experts_per_tok": 8, "num_attention_heads": 16}:
+        sys.exit("not the Qwen4-35B-A3B geometry this image is built for: %s" % shape)
+    if kind != "fp8" or q.get("weight_block_size") != [128, 128] or q.get("weight_per_tensor"):
+        sys.exit("not a block-128 FP8 checkpoint (quant_method %r, weight_block_size %r)" % (kind, q.get("weight_block_size")))
+    what = "FP8 block %s" % "x".join(map(str, q["weight_block_size"]))
+elif kind == "modelopt":
     algos = {str(v.get("quant_algo")) for v in (q.get("quantized_layers") or {}).values()}
     if "NVFP4" not in algos:
         sys.exit("ModelOpt checkpoint without NVFP4 layers (quant_algo %s)" % sorted(algos))
@@ -280,10 +296,17 @@ shards = sorted(set(idx["weight_map"].values()))
 bad = [s for s in shards if not os.path.isfile(os.path.join(d, s)) or os.path.getsize(os.path.join(d, s)) == 0]
 if bad:
     sys.exit("missing or empty shards: " + ", ".join(bad[:5]))
-print("qwen4_exp, %s, %d tensors in %d shards" % (what, len(idx["weight_map"]), len(shards)))'
+print("%s, %s, %d tensors in %d shards" % (mt, what, len(idx["weight_map"]), len(shards)))'
 snap="$dir/snapshots/$rev"
-info=$(python3 -I -c "$CHECK_PY" "$snap" 2>&1) || die "the checkpoint at $snap is not ready: $info"
+info=$(python3 -I -c "$CHECK_PY" "$snap" "$GEOMETRY" 2>&1) || die "the checkpoint at $snap is not ready: $info"
 log "Checkpoint OK: $info"
+
+if [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then
+  view_sub=$(compat_view_sub)
+  python3 -I scripts/compat_view.py "$snap" "$HF_CACHE/$view_sub" || die "could not build the checkpoint folder with the tokenizer-compat/ tokenizer"
+  info=$(python3 -I -c "$CHECK_PY" "$HF_CACHE/$view_sub" "$GEOMETRY" 2>&1) || die "the checkpoint at $HF_CACHE/$view_sub is not ready: $info"
+  log "Checkpoint folder OK ($view_sub): $info"
+fi
 
 if [[ "$ABLIT" == 1 ]]; then
   warn "ABLIT=1: $ABLIT_ID is gated and its model has had safety refusals removed. Accept its terms at" \
@@ -296,7 +319,7 @@ if [[ "$ABLIT" == 1 ]]; then
   fi
   [[ -s "$side_snap/$ABLIT_SIDECAR" ]] || die "$ABLIT_ID: no sidecar at $side_snap/$ABLIT_SIDECAR after the download"
   python3 -I scripts/ablit_view.py "$snap" "$side_snap/$ABLIT_SIDECAR" "$HF_CACHE/$ABLIT_VIEW_SUB" || die "could not build the ABLIT=1 checkpoint folder"
-  info=$(python3 -I -c "$CHECK_PY" "$HF_CACHE/$ABLIT_VIEW_SUB" 2>&1) || die "the checkpoint at $HF_CACHE/$ABLIT_VIEW_SUB is not ready: $info"
+  info=$(python3 -I -c "$CHECK_PY" "$HF_CACHE/$ABLIT_VIEW_SUB" "$GEOMETRY" 2>&1) || die "the checkpoint at $HF_CACHE/$ABLIT_VIEW_SUB is not ready: $info"
   log "ABLIT=1 checkpoint OK ($ABLIT_VIEW_SUB): $info"
 fi
 prepared_state > "$PREPARED_MARKER"

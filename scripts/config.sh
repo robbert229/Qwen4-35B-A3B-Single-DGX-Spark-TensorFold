@@ -16,25 +16,37 @@ if [[ -f .env ]]; then
 fi
 unset _line _key _value
 
-# Checkpoint. The default is NVIDIA's quantization-aware-distilled FP4 (NVFP4 routed experts, MXFP8 and bf16 elsewhere,
-# FP8 n-gram table, MTP head): nvidia/Qwen3.8-Flash-Next-FP4-Local, ~96 GiB. azampatti's INT4-AutoRound (top-5 routing,
-# GPTQ int4 experts, ~122 GiB) stays available: CHECKPOINT=int4 ./start.sh, or set MODEL_ID and MODEL_REVISION yourself.
-# The engine reads the format from the checkpoint. WEIGHTS_GIB is what loading takes of MemAvailable (measured on the Zig engine:
-# 81 GiB for the NVIDIA checkpoint with vision on).
-CHECKPOINT="${CHECKPOINT:-nvfp4}"
+# Checkpoint. The default is Qwen's own FP8 release of Qwen4-35B-A3B (Qwen/Qwen4-35B-A3B-FP8, ~57 GiB: block-128 FP8 routed
+# experts with fp32 scales, FP8 n-gram table, bf16 elsewhere, MTP head, the Qwen-VL tower). It is the same architecture as
+# Qwen3.8 Flash Next at a smaller geometry (hidden 2048, 40 layers, 256 experts top-8), which TensorFold 1.2.7's Flash Next CUDA
+# engine serves once patches 0014-0016 are applied and it is built for that geometry (GEOMETRY below, fixed by the checkpoint).
+# CHECKPOINT=nvfp4 serves NVIDIA's quantization-aware-distilled FP4 of Qwen3.8 Flash Next (nvidia/Qwen3.8-Flash-Next-FP4-Local,
+# ~96 GiB), the model this recipe was first made for; its image is built for the Flash Next geometry. azampatti's INT4-AutoRound
+# of Flash Next (CHECKPOINT=int4) is refused by start.sh: the engine has no INT4 path. A MODEL_ID set by hand keeps the preset's geometry.
+# The engine reads the format from the checkpoint. WEIGHTS_GIB is what loading takes of MemAvailable (measured on the Zig engine
+# with vision on: ~41 GiB for Qwen4-35B-A3B-FP8, 81 GiB for the NVIDIA Flash Next checkpoint).
+CHECKPOINT="${CHECKPOINT:-fp8}"
 _pin=1; [[ -z "${MODEL_ID:-}" ]] || _pin=0       # a MODEL_ID set by hand takes no preset revision pin
 case "$CHECKPOINT" in
+  fp8)
+    : "${MODEL_ID:=Qwen/Qwen4-35B-A3B-FP8}"
+    (( ! _pin )) || : "${MODEL_REVISION:=4d35041fcd017a5608bd83bb65388757919d029c}"
+    CKPT_GIB=57; WEIGHTS_GIB="${WEIGHTS_GIB:-41}"
+    GEOMETRY=qwen4-35b-a3b; MODEL_NAME=Qwen4-35B-A3B
+    QUANT_LABEL="Qwen FP8: block-128 FP8 experts, bf16" ;;
   nvfp4)
     : "${MODEL_ID:=nvidia/Qwen3.8-Flash-Next-FP4-Local}"
     (( ! _pin )) || : "${MODEL_REVISION:=b9ce18a6887e18c089fdea8509a33e63429a3300}"
     CKPT_GIB=96; WEIGHTS_GIB="${WEIGHTS_GIB:-81}"
+    GEOMETRY=qwen3.8-flash-next; MODEL_NAME=Qwen3.8-Flash-Next
     QUANT_LABEL="NVIDIA FP4 QAD: NVFP4 experts, MXFP8" ;;
   int4)
     : "${MODEL_ID:=azampatti/Qwen3.8-Flash-Next-125B-A5B-INT4-AutoRound}"
     (( ! _pin )) || : "${MODEL_REVISION:=1464274120d36a4d8fcaa934552334a7d83ce0fd}"
     CKPT_GIB=122; WEIGHTS_GIB="${WEIGHTS_GIB:-66}"
+    GEOMETRY=qwen3.8-flash-next; MODEL_NAME=Qwen3.8-Flash-Next
     QUANT_LABEL="INT4-AutoRound" ;;
-  *) echo "CHECKPOINT is nvfp4 or int4, not $CHECKPOINT" >&2; exit 1 ;;
+  *) echo "CHECKPOINT is fp8, nvfp4 or int4, not $CHECKPOINT" >&2; exit 1 ;;
 esac
 MODEL_REVISION="${MODEL_REVISION:-}"
 
@@ -88,15 +100,22 @@ FFMPEG_SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
 TF_RELEASE_VERSION=1.2.7
 TF_RELEASE_AARCH64_SHA256=250b7cd3d1aa2685cbf011f501c4f10bbff44c6ccd876dc63a7a4bbf337ed01b
 TF_TAG="v1.2.7-${TF_REF:0:7}"
-IMAGE="${IMAGE:-tensorfold-qwen38:${TF_TAG}}"
+# The engine is built for one model geometry (TF_FLASHNEXT_GEOMETRY at build time, patch 0015): each checkpoint's geometry has its own image.
+case "$GEOMETRY" in
+  qwen4-35b-a3b) _image_repo=tensorfold-qwen4-a3b; _ghcr=ghcr.io/robbert229/qwen4-35b-a3b-single-dgx-spark-tensorfold
+                 _container=qwen4-35b-a3b-tf; _state=qwen4-35b-a3b-tf ;;
+  *)             _image_repo=tensorfold-qwen38; _ghcr=ghcr.io/miaai-lab/qwen3.8-flash-next-single-dgx-spark-tensorfold
+                 _container=qwen38-flash-next-tf; _state=qwen38-flash-next-tf ;;
+esac
+IMAGE="${IMAGE:-${_image_repo}:${TF_TAG}}"
 image_hash() {
   ( cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
     cat patches/*.patch 2>/dev/null
     sed -n "/<<'DOCKERFILE'/,/^DOCKERFILE\$/p" scripts/prepare.sh
-    echo "$TF_REPO $TF_REF zig-$ZIG_VERSION $ZIG_SHA256 $BASE_IMAGE jpeg-$LIBJPEG_TURBO_VERSION-$LIBJPEG_TURBO_SHA256 webp-$LIBWEBP_VERSION-$LIBWEBP_SHA256 pdfium-$PYPDFIUM2_VERSION-$PYPDFIUM2_AARCH64_SHA256 ffmpeg-$FFMPEG_VERSION-$FFMPEG_SHA256 grammar-$TF_RELEASE_VERSION-$TF_RELEASE_AARCH64_SHA256"
+    echo "geometry-$GEOMETRY $TF_REPO $TF_REF zig-$ZIG_VERSION $ZIG_SHA256 $BASE_IMAGE jpeg-$LIBJPEG_TURBO_VERSION-$LIBJPEG_TURBO_SHA256 webp-$LIBWEBP_VERSION-$LIBWEBP_SHA256 pdfium-$PYPDFIUM2_VERSION-$PYPDFIUM2_AARCH64_SHA256 ffmpeg-$FFMPEG_VERSION-$FFMPEG_SHA256 grammar-$TF_RELEASE_VERSION-$TF_RELEASE_AARCH64_SHA256"
   ) | sha256sum | cut -c1-12
 }
-GHCR_IMAGE="${GHCR_IMAGE:-ghcr.io/miaai-lab/qwen3.8-flash-next-single-dgx-spark-tensorfold}"
+GHCR_IMAGE="${GHCR_IMAGE:-$_ghcr}"
 # The published image of the current patch set (scripts/publish-image.sh): prepare.sh pulls it by digest while the patch hash matches IMAGE_TAG.
 # None is published for the v1.2.7 patch set yet, so prepare.sh tries $GHCR_IMAGE:<tag> and otherwise builds locally.
 # The v1.1.4 image stays in the registry: v1.1.4-eab8582-4baf16137ecd, sha256:5c6c42b9747318c1cd8b6cb85cb69493fff2e82cb23b61e49b9cf54cd09ac28e.
@@ -106,19 +125,22 @@ prebuilt_image() {
   local tag="${TF_TAG}-$(image_hash)"
   if [[ "$tag" == "$IMAGE_TAG" && -n "$IMAGE_DIGEST" ]]; then echo "$GHCR_IMAGE@$IMAGE_DIGEST"; else echo "$GHCR_IMAGE:$tag"; fi
 }
-CONTAINER_NAME="${CONTAINER_NAME:-qwen38-flash-next-tf}"
+CONTAINER_NAME="${CONTAINER_NAME:-$_container}"
 
-SERVED_NAME="${SERVED_NAME:-Qwen3.8-Flash-Next}"
+SERVED_NAME="${SERVED_NAME:-$MODEL_NAME}"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8888}"
-# Native window 262,144; the Flash Next CUDA engine of TensorFold 1.2.7 has no YaRN extension (it refuses a legacy rope_scaling), so this is also the maximum.
+# Flash Next's native window is 262,144 and the Flash Next CUDA engine of TensorFold 1.2.7 has no YaRN extension (it refuses a legacy
+# rope_scaling), so that is its maximum. Qwen4-35B-A3B's native window is 1,048,576 (and patch 0015 builds the engine with it), but this
+# recipe has only been validated to 262,144 on it (tools/context_boundary.py), so start.sh keeps 262,144 as the cap for both.
 CONTEXT="${CONTEXT:-262144}"
 # Requests decoded together. The engine admits each one inside its own budget (MemAvailable after load, less
 # TENSORFOLD_MEMORY_RESERVE_GIB, and with VISION=1 less another 2 GiB kept for the vision helper) and refuses one
 # that would not fit. The pool is shared: streams grow on demand, so PARALLEL is a cap, not a promise that every
-# stream can sit at a full 262,144-token window at once. Measured on a 121 GiB Spark (NVIDIA FP4, fp8 KV, vision on): the
+# stream can sit at a full 262,144-token window at once. Measured on a 121 GiB Spark (NVIDIA FP4 Flash Next, fp8 KV, vision on): the
 # engine reports a 24.3 GiB sequence pool after load, one full 262,144 window is 4.4 GiB, so 5 streams x 262,144 fit
-# (21.9 GiB); 8 streams at full windows do not (35 GiB), they share the pool. 5 is the default for that reason.
+# (21.9 GiB); 8 streams at full windows do not (35 GiB), they share the pool. 5 is the default for that reason. Qwen4-35B-A3B-FP8
+# leaves far more: 67.9 GiB after load, 3.9 GiB a full 262,144 window, so 16 streams at full windows fit.
 PARALLEL="${PARALLEL:-5}"
 # Prompt rows a pass (v1.2.7's default is 1,536; the v1.1.4 build's patch 0006 used 3,072). 3,072 prefills about 4% faster on a Spark
 # (bench_streams.py, 4k to 126k tokens) for 0.8 GiB of the prompt cache; a stream decoding beside a prompt waits up to one pass for its token.
@@ -129,7 +151,8 @@ export TF_FLASHNEXT_DRAFTS="${TF_FLASHNEXT_DRAFTS:-6}"
 # changes a reply's tokens. Already the engine's default (listed so a .env can turn them off): sampled streams in the batched draft
 # pass (was 0007), the GPU top-k candidates of a sampled draw (0008, TF_FLASHNEXT_GPU_TOPK), pending DeltaNet rows (0012), the shared
 # expert on a side stream and the lanes' DeltaNet steps in one launch (0016). The n-gram table is read with pread on Linux by default
-# (0013's reader, TF_FLASHNEXT_PLE_IO).
+# (0013's reader, TF_FLASHNEXT_PLE_IO). The settings below that name NVFP4 or MXFP8 weights (PROMPT_EXPERT_TILE, PROMPT_MX128,
+# PROMPT_FP4_TC) only act on the nvfp4 checkpoint; on Qwen4-35B-A3B-FP8 (FP8 experts, bf16 projections) they change nothing.
 export TF_FLASHNEXT_SAMPLED_HEADS="${TF_FLASHNEXT_SAMPLED_HEADS:-1}"
 export TF_FLASHNEXT_KEEP_LATE="${TF_FLASHNEXT_KEEP_LATE:-1}"
 export TF_FLASHNEXT_SHARED_SIDE="${TF_FLASHNEXT_SHARED_SIDE:-1}"
@@ -166,7 +189,7 @@ export TF_FLASHNEXT_QSA_TC="${TF_FLASHNEXT_QSA_TC:-0}"
 export TF_FLASHNEXT_GDN_WY="${TF_FLASHNEXT_GDN_WY:-0}"
 # Patch 0012 and the page cache (wave 8; the same bits, tools/exact.py hashes unchanged): WARM_ASYNC issues the next prompt chunk's n-gram
 # file hints (WARM_AHEAD) on a helper thread joined before the pass returns, instead of before the chunk launches (a 120-160 ms host gap
-# a chunk): +6% prefill at 16k tokens on fresh prompts, 0 restores the synchronous hints. TABLE_WARM reads the 26.8 GiB n-gram table
+# a chunk): +6% prefill at 16k tokens on fresh prompts, 0 restores the synchronous hints. TABLE_WARM reads the n-gram table (26.8 GiB for Flash Next, 19.1 for Qwen4-35B-A3B)
 # into the page cache after load (a background read of about 40 s; the cache gives it back under memory pressure, and `free` shows it
 # as buff/cache): a decode or prefill of text it has not seen reads RAM, not the NVMe (+4% decode at one stream and +2% prefill on fresh text,
 # 6% less first-run penalty); 0 leaves the table to the page cache's own pace.
@@ -230,19 +253,23 @@ export TENSORFOLD_MEMORY_RESERVE_GIB="${TENSORFOLD_MEMORY_RESERVE_GIB:-9}"
 export TENSORFOLD_NO_UPDATE_CHECK="${TENSORFOLD_NO_UPDATE_CHECK:-1}"
 
 # There is no int8 cache and no SSD n-gram reader: the FP8 n-gram table is loaded with the weights (WEIGHTS_GIB,
-# table included: 65.7 GiB measured for INT4-AutoRound, about 81 measured for the NVIDIA checkpoint: MemAvailable fell from 117.3 to 36.3 GiB at load with vision on and 8 slots, which includes the 0.84 GiB vision tower and kernels).
+# table included: 65.7 GiB measured for INT4-AutoRound, about 81 measured for the NVIDIA checkpoint: MemAvailable fell from 117.3 to 36.3 GiB at load with vision on and 8 slots, which includes the 0.84 GiB vision tower and kernels;
+# about 41 for Qwen4-35B-A3B-FP8, whose engine reports a 37.97 GiB model).
 # Memory at start. Weights WEIGHTS_GIB. One full window's cache is kv_gib below. Prefill scratch is outside the engine's
 # cache budget; 8 GiB here is slack for a 2048-row chunk, not a measured 1M-prompt peak. MEM_FLOOR_GIB is the line
 # start.sh stops the server at while it loads, and the line prepare.sh refuses to start below. MEM_CHECK=0 turns
 # both into a warning.
 MEM_NEED_GIB="${MEM_NEED_GIB:-}"
 MEM_FLOOR_GIB="${MEM_FLOOR_GIB:-$TENSORFOLD_MEMORY_RESERVE_GIB}"
-# kv_gib <tokens>: one sequence at TP=1, from State.cacheBytes (cuda_state.zig).
-# bf16: 30,784 bytes a token. fp8: 17,888 (keys carry both scales, values are codes, indexer and pooled stay bf16).
+# kv_gib <tokens>: one sequence at TP=1, from seqBytesFor (cuda_seq_bytes.zig): 2,368 bytes a token and attention layer in bf16,
+# 1,376 in fp8 (keys carry both scales, values are codes, indexer and pooled stay bf16), the MTP head's layer counted with the others.
+# Flash Next (12 + 1 layers): bf16 30,784 bytes a token, fp8 17,888. Qwen4-35B-A3B (10 + 1): bf16 26,048, fp8 15,136 (the engine
+# reports 3.93 GiB a stream at a 262,144 window with fp8, DeltaNet states included).
 kv_gib() {
   local ctx=${1:-$CONTEXT} bytes=30784
   [[ "$ctx" =~ ^[0-9]+$ ]] || ctx=$CONTEXT
   [[ "$KV_DTYPE" == fp8 ]] && bytes=17888
+  if [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then bytes=26048; [[ "$KV_DTYPE" == fp8 ]] && bytes=15136; fi
   echo $(( (bytes * ctx + 1073741823) / 1073741824 ))
 }
 # mem_need_gib <context>: MemAvailable a start needs: weights, one full window, scratch slack, the vision workspace
@@ -254,8 +281,8 @@ mem_need_gib() {
 }
 
 HF_CACHE="${HF_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}}"
-KERNEL_CACHE="${KERNEL_CACHE:-$HOME/.cache/tensorfold-qwen38}"
-STATE_DIR="${STATE_DIR:-$HOME/.local/state/qwen38-flash-next-tf}"
+KERNEL_CACHE="${KERNEL_CACHE:-$HOME/.cache/tensorfold-qwen38}"      # one folder a patch set and geometry under it (start.sh)
+STATE_DIR="${STATE_DIR:-$HOME/.local/state/$_state}"
 LOG_DIR="${LOG_DIR:-$HOME/.cache/tensorfold-qwen38/logs}"
 LOG_KEEP="${LOG_KEEP:-10}"
 MIN_FREE_GB="${MIN_FREE_GB:-$((CKPT_GIB + 18))}"
@@ -273,12 +300,16 @@ snapshot_rev() {
   else cat "$(model_cache_dir)/refs/main" 2>/dev/null; fi
 }
 
-# The folder under HF_CACHE that holds the checkpoint the engine reads: the snapshot, or with ABLIT=1 the view scripts/ablit_view.py builds
-# (the snapshot's files linked, plus the overlay's sidecar). It stays under HF_CACHE because that is all the container mounts.
+# The folder under HF_CACHE that holds the checkpoint the engine reads: the snapshot, with ABLIT=1 the view scripts/ablit_view.py builds
+# (the snapshot's files linked, plus the overlay's sidecar), and for Qwen4 the view scripts/compat_view.py builds (the snapshot's files
+# linked, with the Hugging Face tokenizer and chat template of its tokenizer-compat/ folder at the top, where the engine reads them).
+# It stays under HF_CACHE because that is all the container mounts.
 ABLIT_VIEW_SUB="tensorfold-qwen38/ablit-${MODEL_REVISION:0:8}-${ABLIT_REVISION:0:8}"
 ablit_cache_dir() { echo "$HF_CACHE/hub/models--${ABLIT_ID//\//--}"; }
+compat_view_sub() { echo "tensorfold-qwen4/compat-${MODEL_ID//\//--}-$(snapshot_rev | cut -c1-12)"; }
 model_sub() {
   if [[ "$ABLIT" == 1 ]]; then echo "$ABLIT_VIEW_SUB"
+  elif [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then compat_view_sub
   else echo "hub/models--${MODEL_ID//\//--}/snapshots/$(snapshot_rev)"; fi
 }
 
@@ -289,5 +320,6 @@ prepared_state() {
   label=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || echo missing)
   rev=$(snapshot_rev)
   [[ "$ABLIT" != 1 ]] || extra=" ablit=$ABLIT_ID@$ABLIT_REVISION"
+  [[ "$GEOMETRY" != qwen4-35b-a3b ]] || extra=" view=$(compat_view_sub)"
   echo "model=$MODEL_ID@$rev image=$label patches=$hash$extra"
 }
