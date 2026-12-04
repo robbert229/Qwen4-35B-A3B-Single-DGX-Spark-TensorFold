@@ -12,7 +12,7 @@ import urllib.request
 import zlib
 
 sys.dont_write_bytecode = True           # no tools/__pycache__ from importing bench
-from bench import URL, open_url  # noqa: E402
+from bench import URL, open_url, served_model  # noqa: E402
 
 W, H = 480, 240
 
@@ -42,7 +42,7 @@ def png() -> bytes:
 
 def main() -> None:
     url = "data:image/png;base64," + base64.b64encode(png()).decode()
-    body = {"model": "Qwen3.8-Flash-Next", "max_tokens": 200, "temperature": 0,
+    body = {"model": served_model(), "max_tokens": 200, "temperature": 0,
             "chat_template_kwargs": {"enable_thinking": False},
             "messages": [{"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": url}},

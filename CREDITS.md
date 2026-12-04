@@ -6,6 +6,9 @@ license files from the pinned checkout.
 
 ## Model
 
+- **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** by the [Qwen team](https://huggingface.co/Qwen) (Alibaba): the model this
+  recipe serves by default, in the Qwen team's own FP8 release, [`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
+  (block-128 FP8 routed experts, bf16 elsewhere), with its tokenizer, chat template, MTP head and vision tower. Apache License 2.0.
 - **[Qwen3.8 Flash Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)** by the
   [Qwen team](https://huggingface.co/Qwen) (Alibaba): the model's design, training and evaluations, its chat template
   and its MTP head. Its license, the
@@ -142,6 +145,10 @@ This recipe no longer applies those patches (the serving path is the Zig engine)
   [#90](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/pull/90), the video patch for the CUDA
   engine: `patches/0005` is theirs, re-based onto TensorFold v1.2.7 by MiaAI-Lab (the field layout had moved and the patch
   had to be re-split), with `VIDEO=1`, the pinned FFmpeg build and the tests MiaAI-Lab's.
+- **Qwen4-35B-A3B support** (patches `0014` to `0016`, `CHECKPOINT=fp8`, `TF_FLASHNEXT_GEOMETRY`, `scripts/compat_view.py` and
+  `tools/test_compat_view.py`): written for this fork with Claude Code. Patch `0014`'s `qwen4_moe` alias is TensorFold's own
+  (`canonicalModelType`, TensorFold `main` commit `54c7d03a` by Ash Hart and the TensorFold contributors), backported to v1.2.7; the geometry
+  switch and the fp32-scale FP8 loader extend TensorFold's Flash Next CUDA engine and its `Fp8Experts` loader, which are upstream's.
 - The scripts (`start.sh`, `stop.sh`, `scripts/`) and the checks in `tools/` are MiaAI-Lab's. `client.py`,
   `needle.py`, `toolcheck.py` and `prompt_reuse.py` are adapted from MiaAI-Lab's two-Spark recipe
   [GLM-5.3-Flash-EXL3-2x-DGX-Sparks-TensorFold](https://github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks-TensorFold);

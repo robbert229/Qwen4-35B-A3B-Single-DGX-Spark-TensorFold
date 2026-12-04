@@ -4,7 +4,7 @@
 The Flash Next CUDA engine of TensorFold 1.2.7 has no INT4 path, and the pinned azampatti revision no longer exists on
 Hugging Face, so `CHECKPOINT=int4 ./start.sh` used to start a ~122 GiB download that the engine then refuses. This runs
 start.sh with PREPARE=0 DRY_RUN=1 (nothing is downloaded, built or launched either way) and checks that int4 stops with a
-message and that the default checkpoint still gets as far as the dry-run docker command.
+message and that the fp8 (default) and nvfp4 checkpoints still get as far as the dry-run docker command.
 
 Usage: tools/test_int4_refused.py        (needs bash; no GPU, no Docker run, no network)
 """
@@ -33,12 +33,13 @@ def main() -> int:
             bad += 1
         else:
             print("ok: CHECKPOINT=int4 is refused with a message")
-        r = run("nvfp4", tmp)
-        if "INT4" in r.stderr and "not served" in r.stderr:
-            print("FAIL: the default checkpoint was refused as int4")
-            bad += 1
-        else:
-            print("ok: CHECKPOINT=nvfp4 is not refused by the int4 guard")
+        for ok in ("fp8", "nvfp4"):
+            r = run(ok, tmp)
+            if "INT4" in r.stderr and "not served" in r.stderr:
+                print(f"FAIL: CHECKPOINT={ok} was refused as int4")
+                bad += 1
+            else:
+                print(f"ok: CHECKPOINT={ok} is not refused by the int4 guard")
     return 1 if bad else 0
 
 

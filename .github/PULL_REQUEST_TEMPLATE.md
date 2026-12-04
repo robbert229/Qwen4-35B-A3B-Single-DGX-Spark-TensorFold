@@ -17,7 +17,7 @@
 
 <!--
 
-    Add the list of issues related to this PR from the [issue tracker](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues).
+    Add the list of issues related to this PR from the [issue tracker](https://github.com/robbert229/Qwen4-35B-A3B-Single-DGX-Spark-TensorFold/issues).
     Indicate which of these issues are resolved or fixed by this PR, like #XXXX, where XXXX is the issue number.
 
 -->
@@ -36,7 +36,7 @@
       * `scripts/prepare.sh` (a patch change rebuilds the image; every patch must apply
         with `patch -p0` against TensorFold's site-packages)
       * an actual launch, plus
-        `docker logs qwen38-flash-next-tf 2>&1 | grep -E "startup estimate|serving"`
+        `docker logs qwen4-35b-a3b-tf 2>&1 | grep -E "startup estimate|serving"`
       * `tools/bench.py`, `tools/needle.py`, `tools/toolcheck.py` against the running server
       * if behavior changed, the measured numbers with the new settings, stating
         which configuration they came from (see README "Performance")

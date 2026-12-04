@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 DOCKER = """#!/bin/sh
 case "$1" in
-  ps) echo qwen38-flash-next-tf ;;
+  ps) echo "$CONTAINER_NAME" ;;
   inspect) echo true ;;
 esac
 echo "docker $*" >> "$FAKE_LOG"
@@ -34,7 +34,7 @@ def run_stop(tmp: Path, health: str) -> tuple[subprocess.CompletedProcess, str]:
     log = tmp / "docker.log"
     log.write_text("")
     env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "LC_ALL": "C", "FAKE_HEALTH": health, "FAKE_LOG": str(log),
-           "STATE_DIR": str(tmp / "state"), "HOME": str(tmp)}
+           "STATE_DIR": str(tmp / "state"), "HOME": str(tmp), "CONTAINER_NAME": "tf-stop-health-test"}
     r = subprocess.run(["bash", str(ROOT / "stop.sh")], capture_output=True, text=True, env=env, cwd=tmp)
     return r, log.read_text()
 

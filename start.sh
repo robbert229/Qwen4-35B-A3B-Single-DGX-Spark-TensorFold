@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Serve Qwen3.8 Flash Next (NVIDIA's QAD FP4 checkpoint; azampatti's INT4-AutoRound is refused: this engine has no INT4 path) with TensorFold's Zig engine on one DGX Spark:
+# Serve Qwen4-35B-A3B (Qwen's FP8 release; CHECKPOINT=nvfp4 serves NVIDIA's QAD FP4 of Qwen3.8 Flash Next instead, and azampatti's
+# INT4-AutoRound is refused: this engine has no INT4 path) with TensorFold's Zig engine on one DGX Spark:
 # runs scripts/prepare.sh when the image or the checkpoint is not ready, launches tensorfold-native serve on port
 # 8888, waits until the OpenAI API answers, then runs a smoke test. Stop it with ./stop.sh.
 #
@@ -13,7 +14,7 @@
 # Extra arguments go to tensorfold-native serve after the defaults, so they win.
 # Settings, from the environment or ./.env (scripts/config.sh):
 #   serving  CONTEXT, PARALLEL, MAX_TOKENS, THINKING, DRAFTS, TEMPERATURE, TOP_P, TOP_K, SERVED_NAME, HOST, PORT
-#   files    CHECKPOINT (nvfp4; int4 is refused), MODEL_ID, MODEL_REVISION, HF_CACHE, KERNEL_CACHE, STATE_DIR
+#   files    CHECKPOINT (fp8, the default, or nvfp4; int4 is refused), MODEL_ID, MODEL_REVISION, HF_CACHE, KERNEL_CACHE, STATE_DIR
 #   vision   VISION (0|1), VISION_URLS (0|1, public https media), PDF (0|1, PDF document parts through the engine's PDFium),
 #            VIDEO (0|1, video parts; puts the image's libtfvideo.so, FFmpeg 9.0.2, on the loader's path)
 #   ablit    ABLIT=1 serves NVIDIA's FP4 with the Keys house-qsa abliteration overlay (gated; needs an HF token); 0 is stock (default)
@@ -40,8 +41,12 @@ for arg in "$@"; do [[ "$arg" == -h || "$arg" == --help ]] && { usage; exit 0; }
 for v in THINKING DRAFTS VISION VISION_URLS PDF VIDEO; do [[ "${!v}" =~ ^[01]$ ]] || die "$v is 0 or 1, not ${!v}"; done
 [[ "$PDF" != 1 || "$VISION" == 1 ]] || die "PDF=1 renders pages through the vision path: start it with VISION=1 (the default)"
 [[ "$VIDEO" != 1 || "$VISION" == 1 ]] || die "VIDEO=1 decodes through the vision path: start it with VISION=1 (the default)"
-[[ "$CHECKPOINT" != int4 ]] || die "CHECKPOINT=int4 is not served by this build: TensorFold 1.2.7's Flash Next CUDA engine has no INT4 path (use CHECKPOINT=nvfp4, the default; issue #98)"
-(( CONTEXT <= 262144 )) || die "CONTEXT=$CONTEXT is past 262,144: TensorFold 1.2.7's Flash Next engine has no YaRN extension"
+[[ "$CHECKPOINT" != int4 ]] || die "CHECKPOINT=int4 is not served by this build: TensorFold 1.2.7's Flash Next CUDA engine has no INT4 path (use CHECKPOINT=fp8, the default, or nvfp4; issue #98)"
+if [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then
+  (( CONTEXT <= 262144 )) || die "CONTEXT=$CONTEXT is past 262,144: this recipe has not validated $MODEL_NAME past 262,144 tokens"
+else
+  (( CONTEXT <= 262144 )) || die "CONTEXT=$CONTEXT is past 262,144: TensorFold 1.2.7's Flash Next engine has no YaRN extension"
+fi
 DRY=0; [[ "${DRY_RUN:-0}" == 1 ]] && DRY=1
 
 SERVE_ARGS=(--context "$CONTEXT" --parallel "$PARALLEL" --max-tokens "$MAX_TOKENS"
@@ -126,6 +131,8 @@ docker image inspect "$IMAGE" >/dev/null 2>&1 || { have_image=0; missing "image 
 if (( have_image )); then
   kernels=$(docker image inspect -f '{{index .Config.Labels "tf.kernels"}}' "$IMAGE" 2>/dev/null || true)
   [[ "$kernels" == embedded ]] || missing "$IMAGE is not an image of this recipe (tf.kernels=${kernels:-?}): scripts/prepare.sh --rebuild"
+  geometry=$(docker image inspect -f '{{index .Config.Labels "tf.geometry"}}' "$IMAGE" 2>/dev/null || true)
+  [[ "$geometry" == "$GEOMETRY" ]] || missing "$IMAGE is built for the ${geometry:-?} geometry, not $GEOMETRY (CHECKPOINT=$CHECKPOINT): scripts/prepare.sh --rebuild"
 fi
 KCACHE=$(docker image inspect -f '{{index .Config.Labels "tf.patches"}}' "$IMAGE" 2>/dev/null || true)
 [[ "$KCACHE" =~ ^[0-9a-f]{12}$ ]] || KCACHE=$(image_hash)

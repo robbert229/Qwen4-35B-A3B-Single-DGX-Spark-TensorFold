@@ -43,5 +43,8 @@ banner() {
   [[ -t 1 ]] || return 0                       # a log or a pipe: no art
   local cols
   cols=$(tput cols 2>/dev/null || echo 120)
-  if (( cols >= 108 )); then _banner_wide; elif (( cols >= 86 )); then _banner_narrow; fi
+  # the art names Flash Next; the checkpoint's model (scripts/config.sh, MODEL_NAME) takes its place
+  local name="${MODEL_NAME:-Qwen3.8-Flash-Next}"; [[ "$name" == Qwen3.8-Flash-Next ]] && name="Qwen3.8 Flash Next"
+  if (( cols >= 108 )); then _banner_wide | sed "s/Qwen3\.8 Flash Next/$name/"
+  elif (( cols >= 86 )); then _banner_narrow | sed "s/Qwen3\.8 Flash Next/$name/"; fi
 }

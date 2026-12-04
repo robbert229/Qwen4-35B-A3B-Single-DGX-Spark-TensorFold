@@ -1,9 +1,26 @@
 # Changelog
 
-Newest first. This recipe serves one DGX Spark. The image is `tensorfold-qwen38:v1.2.7-93a2e93`, built by
-`scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`) plus `patches/` (0001 to 0013).
+Newest first. This recipe serves one DGX Spark. The image is `tensorfold-qwen4-a3b:v1.2.7-93a2e93` for Qwen4-35B-A3B (the default) and
+`tensorfold-qwen38:v1.2.7-93a2e93` for Qwen3.8 Flash Next (`CHECKPOINT=nvfp4`), both built by `scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`)
+plus `patches/` (0001 to 0016), each for its model's geometry.
 
 ## Unreleased
+
+**2026-12-03: Qwen4-35B-A3B (`Qwen/Qwen4-35B-A3B-FP8`) is the default model; patches 0014 to 0016.**
+Qwen4-35B-A3B is Qwen3.8 Flash Next's architecture at a smaller geometry (hidden 2,048, 40 layers, 16 query heads, 256 experts top-8, MoE width 512,
+32 DeltaNet value heads), so TensorFold v1.2.7's Flash Next CUDA engine serves it with three patches instead of a new family: `0014` reads
+`model_type: qwen4_moe` as `qwen4_exp` (backported from TensorFold `main`, `54c7d03a`); `0015` makes the geometry a build setting
+(`TF_FLASHNEXT_GEOMETRY=qwen4-35b-a3b`: `-DTF_FN_A3B` for the Flash Next kernels, `flashnext_a3b` for the host; unset builds Flash Next as before);
+`0016` accepts Qwen's block-128 FP8 checkpoints (`quant_method: "fp8"`) and fp32 `weight_scale_inv` in the FP8 expert loader. The recipe:
+`CHECKPOINT=fp8` (new default) with its own image tag, `tf.geometry` label (checked by `start.sh`), container (`qwen4-35b-a3b-tf`), state folder,
+served name (`Qwen4-35B-A3B`), KV sizes and memory estimate (~41 GiB at load); `scripts/compat_view.py` serves the release's
+`tokenizer-compat/` tokenizer and chat template from a folder of links (`tools/test_compat_view.py`); `prepare.sh` checks the checkpoint
+against the image's geometry; `tools/bench.py` and `tools/visioncheck.py` ask the server for its model id; the banner names the served model.
+`CHECKPOINT=nvfp4` still serves Flash Next. Measured on one Spark with the `start.sh` defaults: decode 59.4 / 161.0 / 243.5 tok/s prose and 61.1 / 165.0 / 249.5
+code at 1 / 3 / 5 streams, prefill 4,064 to 4,127 tok/s from 4k to 31k tokens and 3,718 at 126k, a 199,741-token needle in 60.0 s; `exact.py`, `--pad 3000`,
+`toolcheck.py` 3/3, `visioncheck.py`, `prompt_reuse.py 30000`, `context_boundary.py --context 262144`, `tool_choice: "required"`, a named function and a JSON schema
+all pass. The window stays capped at 262,144 for both models (Qwen4-35B-A3B's own is larger but was not run here). Flash Next on the same patched engine (`CHECKPOINT=nvfp4`, its own image built with the geometry unset): `exact.py` PASS (557 drafts accepted),
+`toolcheck.py` 3/3, `visioncheck.py` OK, decode 60.6 / 232.7 tok/s prose at 1 / 5 streams and prefill 2,390 to 2,564 tok/s, at or above its numbers before these patches.
 
 **2026-11-30: patch 0013: opt-in bf16 MoE slots (`TF_FLASHNEXT_MOE_B16=1`, default off).**
 The prompt passes' MoE down kernels write every expert's fp32 output row (315 MB a 3,072-row layer) and the hyper-connection

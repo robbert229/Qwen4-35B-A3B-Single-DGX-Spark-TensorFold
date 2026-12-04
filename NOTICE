@@ -1,5 +1,5 @@
-Qwen3.8-Flash-Next on one DGX Spark with TensorFold
-Copyright 2026 MiaAI-Lab
+Qwen4-35B-A3B (and Qwen3.8-Flash-Next) on one DGX Spark with TensorFold
+Copyright 2026 MiaAI-Lab, and the contributors of patches 0014 to 0016
 
 This project's own code, scripts and documentation are licensed under the MIT License (see LICENSE).
 
@@ -13,7 +13,8 @@ TensorFold
   scripts/prepare.sh builds TensorFold's Zig engine (tensorfold-native) from TensorFold's source at the commit pinned
   in scripts/config.sh; the image carries that build in /opt/tensorfold and TensorFold's LICENSE, LICENSES/, NOTICE and
   THIRD_PARTY_NOTICES.md in /opt/tensorfold/share/doc/tensorfold. The files in patches/ modify TensorFold's source and
-  are applied to it with git apply before the build. The changes in patches/ (0001 to 0004) are this project's work, written by MiaAI-Lab (Mia's AI Lab) and listed
+  are applied to it with git apply before the build. The changes in patches/ (0001 to 0004, and 0014 to 0016, which add Qwen4-35B-A3B; 0014 backports TensorFold's own model-type
+  alias from its main branch, commit 54c7d03a) are this project's work, written by MiaAI-Lab (Mia's AI Lab) and its contributors and listed
   one by one in CREDITS.md, under the MIT
   License; the TensorFold code they modify, and quote as diff context, stays under TensorFold's licenses: Apache-2.0,
   and for code written before 0.6.0 also its MIT notice (TensorFold's LICENSES/MIT.txt), so keep TensorFold's NOTICE
@@ -81,7 +82,11 @@ FFmpeg (linked into libtfvideo.so, video input)
   and tools/zig/ respectively.
 
 Model files (downloaded from Hugging Face by scripts/prepare.sh; not included in this repository or its image)
-  The checkpoint this recipe serves by default, nvidia/Qwen3.8-Flash-Next-FP4-Local, is NVIDIA's quantization-aware-distilled
+  The checkpoint this recipe serves by default, Qwen/Qwen4-35B-A3B-FP8, is the Qwen team's (Alibaba) FP8 release of Qwen4-35B-A3B,
+  under the Apache License, Version 2.0 (its LICENSE file and model card, https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8).
+  scripts/compat_view.py links its files into a folder under the Hugging Face cache (the Hugging Face compatible tokenizer of its
+  tokenizer-compat/ folder at the top); nothing of it is copied or modified.
+  The Flash Next checkpoint (CHECKPOINT=nvfp4), nvidia/Qwen3.8-Flash-Next-FP4-Local, is NVIDIA's quantization-aware-distilled
   FP4 export (NVIDIA Model Optimizer) of Qwen/Qwen3.8-Flash-Next by the Qwen team (Alibaba). Its use is governed by the NVIDIA Open
   Model Agreement (https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/); the base model is under the
   Qwen Community License 1.0 (https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE).
