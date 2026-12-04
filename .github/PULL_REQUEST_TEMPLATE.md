@@ -34,10 +34,10 @@
       * `python3 -m py_compile tools/*.py`
       * `shellcheck start.sh stop.sh scripts/*.sh` if available
       * `scripts/prepare.sh` (a patch change rebuilds the image; every patch must apply
-        with `patch -p0` against TensorFold's site-packages)
+        with `git apply` against TensorFold v1.2.7)
       * an actual launch, plus
         `docker logs qwen4-35b-a3b-tf 2>&1 | grep -E "startup estimate|serving"`
-      * `tools/bench.py`, `tools/needle.py`, `tools/toolcheck.py` against the running server
+      * `tools/bench_streams.py`, `tools/exact.py`, `tools/needle.py`, `tools/toolcheck.py` against the running Qwen4-35B-A3B server
       * if behavior changed, the measured numbers with the new settings, stating
         which configuration they came from (see README "Performance")
 
@@ -53,7 +53,8 @@
 
 <!--
 
-    Thanks for contributing to Mia's AI Lab!
+    Thanks for contributing! This fork serves Qwen4-35B-A3B only; changes for Qwen3.8
+    Flash Next belong in the upstream recipe (MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold).
 
     Before you file this pull request, please follow the items on this checklist and
     put an x in each of the boxes, like this: [x].
@@ -65,5 +66,5 @@
 - [ ] My change is reproducible and verified (script syntax check, `scripts/prepare.sh`, a launch, or a re-measurement).
 - [ ] A patch change keeps every reply byte-identical, and I said how I checked it.
 - [ ] I updated the README and/or `scripts/config.sh` if a setting, default, or measured number changed.
-- [ ] If my change affects memory, I checked the startup estimate still fits the budget at the default 5 x 262,144 int8 setting.
+- [ ] If my change affects memory, I checked the startup estimate still fits the budget at the default 5 x 262,144 fp8 setting.
 - [ ] Defaults in `scripts/config.sh` still work out of the box; a new setting has a sane fallback like the existing ones.

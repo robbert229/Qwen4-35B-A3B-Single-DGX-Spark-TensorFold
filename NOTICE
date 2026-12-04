@@ -1,4 +1,6 @@
-Qwen4-35B-A3B (and Qwen3.8-Flash-Next) on one DGX Spark with TensorFold
+Qwen4-35B-A3B on one DGX Spark with TensorFold
+A fork of MiaAI-Lab's Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold
+(https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold)
 Copyright 2026 MiaAI-Lab, and the contributors of patches 0014 to 0016
 
 This project's own code, scripts and documentation are licensed under the MIT License (see LICENSE).

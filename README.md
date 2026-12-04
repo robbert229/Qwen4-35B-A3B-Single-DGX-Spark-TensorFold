@@ -1,45 +1,44 @@
-<h1 align="center">Qwen4-35B-A3B (and Qwen3.8 Flash Next) on one DGX Spark (TensorFold)</h1>
+<h1 align="center">Qwen4-35B-A3B on one DGX Spark (TensorFold)</h1>
 
 <p align="center">
-  <sub>by <a href="https://x.com/MiaAI_lab">Mia's AI Lab</a></sub>
-  <br><br>
-  <a href="https://github.com/sponsors/MiaAI-Lab" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:0 8px;vertical-align:middle;"><img src="https://img.shields.io/badge/Sponsor%20me%20on%20GitHub-181717?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor me on GitHub" height="28" style="height:28px;width:auto;vertical-align:middle;border:0;" /></a>
-  <a href="https://x.com/MiaAI_lab" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:0 8px;vertical-align:middle;"><img src="https://img.shields.io/badge/Follow%20me%20on%20X-000000?style=for-the-badge&logo=x&logoColor=white" alt="Follow Mia on X" height="28" style="height:28px;width:auto;vertical-align:middle;border:0;" /></a>
+  <sub>a fork of <a href="https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold">Mia's AI Lab's Qwen3.8 Flash Next recipe</a></sub>
 </p>
 
-> **Qwen4-35B-A3B, in Qwen's own FP8, on the engine built for Qwen3.8 Flash Next.** The default model is
-> [`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8): the same architecture as Qwen3.8 Flash Next (Gated DeltaNet and
-> QSA sparse attention, hyper-connections, the n-gram embedding table, an MTP head and the Qwen-VL tower) at a smaller geometry, 35B parameters
-> with 3B active. TensorFold v1.2.7's Flash Next CUDA engine serves it once patches `0014` to `0016` are applied and the engine is built for its
-> geometry. NVIDIA's FP4 of Qwen3.8 Flash Next, the model this recipe was first made for, is still one setting away (`CHECKPOINT=nvfp4`).
+> [!NOTE]
+> **This is a fork, and it serves one model: Qwen4-35B-A3B.** It is based on Mia's AI Lab's Qwen3.8 Flash Next (QFN) recipe,
+> [MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold),
+> and has been tweaked and optimized for Qwen4-35B-A3B: patches `0014` to `0016`, an engine built for its geometry, Qwen's FP8 release as the
+> checkpoint and Qwen4-specific tuning. To serve Qwen3.8 Flash Next, use the upstream recipe: the Flash Next paths this fork inherited are not
+> maintained or tested here (see [Not supported in this fork](#not-supported-in-this-fork)). The original work and most of the patches are
+> Mia's AI Lab's; see [Credits](#credits) and [`CREDITS.md`](CREDITS.md). Issues with this fork belong here, not upstream.
 
-Serve **Qwen4-35B-A3B** (or **Qwen3.8 Flash Next**) from a single NVIDIA DGX Spark (GB10, 128 GB) through an OpenAI-compatible API. It runs
-[TensorFold](https://github.com/ashhart/TensorFold)'s Zig engine, `tensorfold-native` (release
+Serve **[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)**, in Qwen's own FP8 release, from a single NVIDIA DGX Spark (GB10, 128 GB)
+through an OpenAI-compatible API. It runs [TensorFold](https://github.com/ashhart/TensorFold)'s Zig engine, `tensorfold-native` (release
 [v1.2.7](https://github.com/ashhart/TensorFold/releases/tag/v1.2.7), commit `93a2e93e`, with this recipe's patches on top), in NVIDIA's PyTorch container. One GPU,
 with image input (`VISION=1`) and, with `VIDEO=1`, video too (see [Images and video](#images-and-video)). `VISION=0` serves text only.
 
-| | Qwen4-35B-A3B (default, `CHECKPOINT=fp8`) | Qwen3.8 Flash Next (`CHECKPOINT=nvfp4`) |
-| --- | --- | --- |
-| Checkpoint | [`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) @ `4d35041f` (~57 GiB) | [`nvidia/Qwen3.8-Flash-Next-FP4-Local`](https://huggingface.co/nvidia/Qwen3.8-Flash-Next-FP4-Local) @ `b9ce18a6` (~96 GiB) |
-| Format | routed experts FP8 e4m3 in 128 x 128 blocks with fp32 scales, FP8 n-gram table, bf16 elsewhere (vision tower included) | NVIDIA's QAD FP4: NVFP4 routed experts, MXFP8 attention and shared experts, NVFP4 n-gram table, quantized MTP and vision |
-| Geometry | hidden 2,048, 40 layers (30 DeltaNet, 10 QSA), 256 experts, 8 a token | hidden 2,560, 48 layers (36 DeltaNet, 12 QSA), 512 experts, 10 a token |
-| Image | `tensorfold-qwen4-a3b:v1.2.7-93a2e93` | `tensorfold-qwen38:v1.2.7-93a2e93` |
-| API model id | `Qwen4-35B-A3B` | `Qwen3.8-Flash-Next` |
-| Loading takes | ~41 GiB (the engine reports a 37.97 GiB model) | ~81 GiB |
-| License | Apache-2.0 | NVIDIA Open Model Agreement and the Qwen Community License 1.0 |
+Qwen4-35B-A3B has the same architecture as Qwen3.8 Flash Next (Gated DeltaNet and QSA sparse attention, hyper-connections, the n-gram embedding
+table, an MTP head and the Qwen-VL tower) at a smaller geometry, 35B parameters with 3B active. That is why a Flash Next recipe was the starting
+point: TensorFold v1.2.7's Flash Next CUDA engine serves Qwen4-35B-A3B once patches `0014` to `0016` are applied and the engine is built for its
+geometry. "Flash Next" in setting names (`TF_FLASHNEXT_*`), file names and patch descriptions below names that engine, not the model being served.
 
-The engine is compiled for one model geometry (`TF_FLASHNEXT_GEOMETRY`, patch `0015`), so each checkpoint has its own image, container
-(`qwen4-35b-a3b-tf`, `qwen38-flash-next-tf`) and state folder; `scripts/config.sh` picks them from `CHECKPOINT`.
-azampatti's INT4-AutoRound of Flash Next (`CHECKPOINT=int4`) is refused: the engine has no INT4 path (the db281878 recipe on `main` of the upstream repository serves it).
+| | Qwen4-35B-A3B |
+| --- | --- |
+| Checkpoint | [`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) @ `4d35041f` (~57 GiB) |
+| Format | routed experts FP8 e4m3 in 128 x 128 blocks with fp32 scales, FP8 n-gram table, bf16 elsewhere (vision tower included) |
+| Geometry | hidden 2,048, 40 layers (30 DeltaNet, 10 QSA), 256 experts, 8 a token |
+| Image | `tensorfold-qwen4-a3b:v1.2.7-93a2e93` |
+| Container | `qwen4-35b-a3b-tf` |
+| API model id | `Qwen4-35B-A3B` |
+| Loading takes | ~41 GiB (the engine reports a 37.97 GiB model) |
+| License | Apache-2.0 |
 
 - Context: **262,144 tokens** a request. Up to 5 requests at once (`PARALLEL`). Qwen4-35B-A3B's native window is larger
-  (its config says 1,048,576 positions), but this recipe has only validated 262,144 on it, and `start.sh` caps both models there (see [KV and memory](#kv-and-memory)).
-  KV is FP8 by default (lossy, ~98.8% top-1 agreement with bf16 on Flash Next); `KV_DTYPE=bf16` is exact. The engine keeps 9 GiB free, and another 2 GiB for the vision path.
+  (its config says 1,048,576 positions), but this recipe has only validated 262,144 on it, and `start.sh` caps the window there (see [KV and memory](#kv-and-memory)).
+  KV is FP8 by default (lossy; ~98.8% top-1 agreement with bf16, measured upstream on Flash Next); `KV_DTYPE=bf16` is exact. The engine keeps 9 GiB free, and another 2 GiB for the vision path.
 - One command: `./start.sh` sets everything up on the first run and starts the server; `./stop.sh` stops it
 
 ## Performance
-
-### Qwen4-35B-A3B-FP8 (default)
 
 `tools/bench_streams.py` against `./start.sh` with its defaults (262,144-token window, 5 requests at once, fp8 KV, vision on, MTP drafts; TensorFold v1.2.7
 with patches `0001` to `0016`, the qwen4-35b-a3b build), one DGX Spark (GB10), 2026-12-03. Greedy, 256 tokens a stream, every stream the same prompt, median of 3;
@@ -58,88 +57,13 @@ prefill on fresh random prose:
 | Prefill (tok/s) | 4,064 | 4,127 | 4,101 | 4,074 | 3,964 | 3,718 |
 | Time to first token | 0.98 s | 1.92 s | 3.85 s | 7.73 s | 15.88 s | 33.89 s |
 
-Flash Next (`CHECKPOINT=nvfp4`) on the same Spark, image and day, the same way (`--streams 1,5 --sizes 4000,16000,64000`): prose 60.6 and 232.7 tok/s at 1 and 5 streams,
-code 53.2 and 204.7, prefill 2,390 / 2,524 / 2,564 tok/s at 3,209 / 12,649 / 50,336 tokens. So Qwen4-35B-A3B prefills about 1.6x as fast, decodes code 15-22% faster
-and prose about as fast at one stream (59.4 against 60.6) and 5% faster at five: one stream's decode is bound by the per-layer launches and the draft
-rounds more than by the experts' bytes, and the decode kernels were tuned on Flash Next's widths. A 199,741-token prompt prefills in 60.0 s (Flash Next: 95.7 s). Not measured with sparkDash.
+A 199,741-token prompt prefills in 60.0 s. One stream's decode is bound by the per-layer launches and the draft rounds more than by the experts' bytes,
+and the decode kernels were first tuned upstream on Flash Next's widths, so that is where the next Qwen4-specific work is. These numbers were not measured
+with sparkDash, and `tools/bench_streams.py` uses its own, shorter prompts and does not turn thinking off for code: compare them only with numbers taken the
+same way. MTP drafts pay only when they are accepted, so decode speed depends on the text.
 
-### Qwen3.8 Flash Next (`CHECKPOINT=nvfp4`)
-
-> **The sparkDash tables below are the v1.1.4 build's** (TensorFold v1.1.4 with its patches `0001` to `0017`, 2026-10-27). The recipe now builds
-> TensorFold v1.2.7 with patches `0001` to `0013` ([What the patches are](#what-the-patches-are); the A/B below ran on `0001` to `0004`); sparkDash has not been
-> re-run on it. What has been
-> measured is an A/B of the two builds with `tools/bench_streams.py` on the same Spark (2026-11-12, defaults, greedy, 256 tokens, median of 3,
-> every stream the same prompt; v1.2.7 here with its default 1,536-row passes):
->
-> | | v1.1.4 build | v1.2.7 build | Change |
-> | --- | ---: | ---: | ---: |
-> | Decode prose, 1 / 3 / 5 streams (total tok/s) | 57.8 / 133.4 / 167.9 | 58.5 / 156.1 / 230.1 | +1% / +17% / +37% |
-> | Decode code, 1 / 3 / 5 streams (total tok/s) | 48.2 / 104.0 / 141.3 | 51.9 / 138.8 / 206.8 | +8% / +33% / +46% |
-> | TTFT at 5 streams, prose / code (ms) | 440 / 372 | 177 / 173 | -60% / -53% |
-> | Prefill 4k / 31k / 126k tokens (tok/s) | 2,329 / 2,566 / 2,397 | 2,108 / 2,166 / 2,047 | -9% / -16% / -15% |
->
-> With `TF_FLASHNEXT_CHUNK=3072` (now the recipe's default, as the v1.1.4 build had) v1.2.7 prefilled 2,143 / 2,252 / 2,140 tok/s. With patch `0004`
-> (the MXFP8 prompt tile, ported 2026-11-13) it prefills **2,303 / 2,443 / 2,293 tok/s**, 1-5% behind the v1.1.4 build, and a 199,730-token prompt in
-> 95.7 s (v1.1.4: 100.7 s). Decode and time to first token are unchanged by `0004` and faster than v1.1.4 at every stream count.
-
-Numbers for the default checkpoint, **`nvidia/Qwen3.8-Flash-Next-FP4-Local`** (NVIDIA's QAD FP4 export), as `./start.sh` served it: 262,144-token
-window, 5 requests at once, fp8 KV, vision on, MTP drafts, TensorFold v1.1.4 with patches `0001` to `0017`. One DGX Spark (GB10), measured with
-[sparkDash](https://github.com/MiaAI-Lab/sparkDash)'s Decode and Prefill benchmarks, running on the same Spark as the server (no network between
-them). Prose: temperature 0.7, thinking on. Code: temperature 0, thinking off. Aggregate is the sum of the per-request decode speeds; TTFT is the
-time to the first token.
-
-How a decode figure is taken (sparkDash's `DecodeBench`): each request streams, and its decode speed is `(completion_tokens - 1) / (time of the last streamed token - time of
-the first)`, so TTFT is not in it. The prose prompt asks for a step-by-step explanation of how a hash map works. The code prompts (`DECODE_CODE_TASKS` in sparkDash's
-`src/shared/llmPrompts.js`) each name a small Python function or class and end "Output only Python source. No comments, no docstrings, no markdown fences. Then add tests and the helpers this
-needs. Keep writing code.", and every concurrent stream gets a different task. MTP drafts pay only when they are accepted, so decode speed depends on the text: a code request that asks for docstrings and
-comments, or a different prose prompt, decodes at another speed, and a figure from another harness is comparable only with the same prompts, sampling and thinking setting. `tools/bench_streams.py`
-uses its own, shorter prompts and does not turn thinking off for code, so its code rows are not comparable with the table's ([#85](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues/85),
-[#86](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues/86)).
-
-**Decode, prose**
-
-| Concurrent requests | Aggregate | Per request | TTFT |
-| ---: | ---: | ---: | ---: |
-| 1 | 55.6 tok/s | 55.6 tok/s | 136 ms |
-| 2 | 95.4 tok/s | 49.4 tok/s | 234 ms |
-| 4 | 145.1 tok/s | 38.1 tok/s | 300 ms |
-| 5 | 156.1 tok/s | 35.0 tok/s | 370 ms |
-
-**Decode, code**
-
-| Concurrent requests | Aggregate | Per request | TTFT |
-| ---: | ---: | ---: | ---: |
-| 1 | 110.5 tok/s | 110.5 tok/s | 164 ms |
-| 2 | 147.2 tok/s | 78.7 tok/s | 212 ms |
-| 4 | 192.9 tok/s | 52.7 tok/s | 374 ms |
-| 5 | 217.6 tok/s | 48.0 tok/s | 403 ms |
-
-**Prefill** (cold prompts, no prompt-cache hit)
-
-| Prompt tokens | Prefill | TTFT |
-| ---: | ---: | ---: |
-| 4,134 | 3,050 tok/s | 1.52 s |
-| 8,231 | 2,956 tok/s | 2.95 s |
-| 16,421 | 2,839 tok/s | 5.95 s |
-| 32,807 | 2,735 tok/s | 12.16 s |
-| 65,574 | 2,230 tok/s | 29.57 s |
-| 131,110 | 2,269 tok/s | 57.94 s |
-
-Three concurrent requests were not part of this run. Against the previous sparkDash run of the db281878 build with patches `0001` to `0015` (same Spark, same
-tool; the CHANGELOG has every row): prose aggregate is +10% at one request, +30% at two, +36% at four and +18% at five; code is +63%, +47%, +47% and +45%;
-cold prefill is +14.5% at 4k, +14.4% at 8k, +13.5% at 16k, +12.6% at 32k, -4.3% at 64k and +3.3% at 128k. Time to first token under load is higher at four
-and five requests (+23% and +39% on prose, +16% and +24% on code) and lower at one (-30% prose, -9% code). The 64k prefill point reads below the 32k and 128k points and
-below the 2,331 tok/s of the earlier run; we have not repeated it, so treat it as one noisy reading until we do.
-
-Single-stream prose varied from run to run in the earlier measurements, 46 to 55 tok/s with the same settings (46.2, 46.9, 48.5 and 55.0 tok/s in four runs, about
-15%). The one new reading, 55.6 tok/s, is at the top of that range, so the +10% at one request is within the old spread. Run sparkDash on the Spark itself: from
-another machine over a slow link it adds the link's round trip to every TTFT (about 1.1 s over a 387 ms Tailscale path in our test) and staggers the requests,
-which lowers the multi-stream numbers.
-
-Against our earlier Python-engine build of the same checkpoint (measured the same way on another Spark: prose 54.4, 81.3, 88.5, 101.6 and 123.1 tok/s aggregate
-at 1 to 5 requests; code 84.9, 128.3, 142.3, 159.5 and 181.9; prefill 2,315 tok/s at 4k down to 1,889 at 128k), this build is ahead at every point measured:
-prose +2% at one request, +17% at two, +43% at four and +27% at five; code +30%, +15%, +21% and +20%; prefill +32% at 4k and +20% at 128k.
-The Python numbers come from an earlier run with its own settings, so read these percentages as indicative.
+For Qwen3.8 Flash Next's numbers (including the sparkDash tables and the build-to-build history), see the
+[upstream README](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold#performance).
 
 ### Checks
 
@@ -149,44 +73,21 @@ concurrent equal one-at-a-time) and `tools/exact.py --pad 3000` (480 accepted), 
 square in this image."), `tools/prompt_reuse.py 30000` (worst 99.2%), a 199,741-token needle found (prefill 60.0 s), `tools/context_boundary.py --context 262144`
 (16 checks), and live `tool_choice: "required"`, a named function and a `response_format` JSON schema. `zig build test-cuda-host` built for either geometry
 fails only on the three test files that fail to compile on the unpatched v1.2.7 + `0001` to `0013` tree too (`contract_nvfp4_fact.zig`, `cuda_split_lane_test.zig`,
-`cuda_window_graph_test.zig`); every test that builds passes, the new fp32-scale loader and `config.json` tests included. Not run on Qwen4-35B-A3B: video and PDF
-parts, `KV_DTYPE=bf16`, and the opt-in switches (`TF_FLASHNEXT_GDN_WY`, `QSA_TC`, `MOE_B16`).
+`cuda_window_graph_test.zig`); every test that builds passes, the new fp32-scale loader and `config.json` tests included.
 
-Qwen3.8 Flash Next, on the v1.2.7 build with patches `0001` to `0004` (2026-11-13, one Spark, the defaults: 5 requests, 262,144-token window, fp8 KV, vision on), all passing:
-`tools/exact.py --pad 3000` (six drafted greedy replies, 551 drafts accepted, equal `"draft": false`; six concurrent equal one-at-a-time) and `tools/exact.py`,
-`tools/toolcheck.py` 3/3, `tools/visioncheck.py`, `tools/prompt_reuse.py 30000` (worst 99.3%), a 199,730-token needle found (prefill 95.7 s),
-`tools/context_boundary.py --context 262144` (16 checks), and `tf-cuda-test qmmf-prompt-mx` on the GPU (the prompt tile's FP64 bound and row-independent bytes).
-With patches `0001` to `0003` (2026-11-12) the same checks passed, plus live `tool_choice: "required"`, a named function, Anthropic `{"type":"any"}` and a
-`response_format` JSON schema. Not re-run on v1.2.7: the sampled-exactness check.
-
-`0005` (video) has not been run on a Spark: it compiles (`zig build check-native-cuda-host`, zig 0.17.0) and its library builds (`zig build video`), but no
-server has served a video from this image. Nothing a text request runs goes through it, and an image request meets only its placeholder check, which now
-accepts a group of `<|video_pad|>` rows beside the image groups it already knew.
-
-#### On the v1.1.4 build
-
-Run on one DGX Spark with the defaults (5 requests, 262,144-token window, fp8 KV, vision on), all passing. The sampled-exactness check and the 200k needle ran on the
-integration build with patches 0001 to 0016 (patch 0017 changes only how many drafts are proposed); the others also ran on the live container with 0017:
-
-- `tools/exact.py --pad 3000`: six drafted greedy replies (538 drafts accepted) equal the `"draft": false` ones, and six concurrent replies equal the
-  one-at-a-time ones.
-- A sampled-exactness check (six sampled replies, drafted against `"draft": false`, equal across runs) with the engine's prompt-keyed seeds (`--prompt-seed`).
-- `tools/toolcheck.py` 3/3, `tools/visioncheck.py` (the model sees the red circle and the blue square), `tools/prompt_reuse.py 30000` (every follow-up
-  resumed at least 90% of its prompt, worst 99.3%).
-- A 199,730-token needle in a haystack is found, with a prefill of 100.7 s.
-- `tool_choice: "required"`, a named function, Anthropic `{"type":"any"}` and a `response_format` JSON schema each return a valid call or object (live requests).
-- `tools/context_boundary.py --context 262144`: a prompt plus reply that fills the window is admitted, with drafts on and off; one token over is refused.
+**Not run on Qwen4-35B-A3B yet:** video and PDF parts, `KV_DTYPE=bf16`, the sampled-exactness check, and the opt-in switches (`TF_FLASHNEXT_GDN_WY`, `QSA_TC`, `MOE_B16`).
+`0005` (video) has not been run on a Spark at all: it compiles (`zig build check-native-cuda-host`, zig 0.17.0) and its library builds (`zig build video`), but no
+server has served a video from this image.
 
 ## Requirements
 
 - A DGX Spark (or another GB10 system with 128 GB unified memory) with nothing else large on the GPU. The default
-  window needs `MemAvailable` of about 66 GiB at start for Qwen4-35B-A3B (loading takes ~41 GiB) and about 107 GiB for Flash Next (~81 GiB):
-  weights, one full cache, scratch slack and a floor. `start.sh` stops before launching below that (`MEM_NEED_GIB`).
+  window needs `MemAvailable` of about 66 GiB at start (loading takes ~41 GiB): weights, one full cache, scratch slack and a floor.
+  `start.sh` stops before launching below that (`MEM_NEED_GIB`).
 - Docker with the NVIDIA container runtime, and your user in the `docker` group.
-- ~120 GB free disk on a fresh machine for Qwen4-35B-A3B (~57 GiB checkpoint) or ~160 GB for Flash Next (~96 GiB): the checkpoint under
-  `~/.cache/huggingface` and the image under Docker's root. `scripts/prepare.sh` checks both.
+- ~120 GB free disk on a fresh machine: the ~57 GiB checkpoint under `~/.cache/huggingface` and the image under Docker's root. `scripts/prepare.sh` checks both.
 - Optional: the `hf` CLI on the host and a Hugging Face token in `~/.cache/huggingface/token` or `HF_TOKEN`. The
-  checkpoint is public. `ABLIT=1` (below) needs a token, because its overlay is gated.
+  checkpoint is public.
 
 ## Quick start
 
@@ -196,10 +97,9 @@ cd Qwen4-35B-A3B-Single-DGX-Spark-TensorFold
 ./start.sh
 ```
 
-The first run builds the engine (TensorFold v1.2.7 plus `patches/`, compiled for the checkpoint's geometry; the kernels are embedded in the binary) and
+The first run builds the engine (TensorFold v1.2.7 plus `patches/`, compiled for Qwen4-35B-A3B's geometry; the kernels are embedded in the binary) and
 downloads the checkpoint if it is not already in the cache. Later starts load the weights. `start.sh` shows each
-step, runs a smoke test, prints `Qwen4-35B-A3B is now LIVE! on port 8888`, and returns you to the shell. `CHECKPOINT=nvfp4 ./start.sh`
-serves Qwen3.8 Flash Next instead (its own image, built on its first run).
+step, runs a smoke test, prints `Qwen4-35B-A3B is now LIVE! on port 8888`, and returns you to the shell.
 
 ```bash
 curl -s http://<spark-address>:8888/v1/models
@@ -211,24 +111,21 @@ curl -s http://<spark-address>:8888/v1/chat/completions -H 'Content-Type: applic
 }'
 ```
 
-Any OpenAI client works with `base_url = "http://<spark-address>:8888/v1"` and the model `Qwen4-35B-A3B` (`Qwen3.8-Flash-Next` with `CHECKPOINT=nvfp4`).
+Any OpenAI client works with `base_url = "http://<spark-address>:8888/v1"` and the model `Qwen4-35B-A3B`.
 Streaming, tool calls and reasoning content are supported. The model thinks before it answers, so give replies
 enough `max_tokens`. `"draft": false` on a request serves one token at a time; a drafted reply matches that.
 
 ```bash
 ./start.sh restart
 ./stop.sh
-docker logs -f qwen4-35b-a3b-tf        # qwen38-flash-next-tf with CHECKPOINT=nvfp4
+docker logs -f qwen4-35b-a3b-tf
 curl -s http://<spark-address>:8888/health
 ```
 
-## Choosing the checkpoint
+## The checkpoint
 
-`./start.sh` serves Qwen's FP8 release of Qwen4-35B-A3B, `Qwen/Qwen4-35B-A3B-FP8` at the pinned revision (`CHECKPOINT=fp8`, the default).
-`CHECKPOINT=nvfp4` serves NVIDIA's FP4 QAD checkpoint of Qwen3.8 Flash Next, `nvidia/Qwen3.8-Flash-Next-FP4-Local`. The two need different builds of the
-engine (patch `0015` compiles the Flash Next kernels and host code for one geometry), so each has its own image, container name, state folder and served name;
-switching is `./stop.sh`, then `CHECKPOINT=nvfp4 ./start.sh` (put `CHECKPOINT=nvfp4` in `.env` to keep it). The INT4-AutoRound checkpoint (`CHECKPOINT=int4`) is
-**not supported**: TensorFold's Flash Next CUDA engine has no INT4 path, and none of the numbers or patches here were tried with it.
+`./start.sh` serves Qwen's FP8 release of Qwen4-35B-A3B, `Qwen/Qwen4-35B-A3B-FP8`, at the pinned revision (`CHECKPOINT=fp8`, the default and the
+only value this fork supports).
 
 Qwen4 releases ship their own tokenizer (`tiktoken.model`) at the top of the repository and the Hugging Face compatible one (`tokenizer.json`, `chat_template.jinja`
 and friends) in `tokenizer-compat/`. The engine reads the latter from the folder it serves, so `scripts/prepare.sh` builds a folder of links,
@@ -236,49 +133,31 @@ and friends) in `tokenizer-compat/`. The engine reads the latter from the folder
 ([`scripts/compat_view.py`](scripts/compat_view.py)); nothing in the snapshot is changed. The chat template is Qwen4's own: `enable_thinking` and
 `reasoning_effort` (`chat_template_kwargs`) work as its model card describes.
 
-Check which checkpoint is running with `docker inspect -f '{{.Config.Cmd}}' qwen4-35b-a3b-tf` (or `qwen38-flash-next-tf`): the path after `serve` names it. `DRY_RUN=1 ./start.sh`
+Check which checkpoint is running with `docker inspect -f '{{.Config.Cmd}}' qwen4-35b-a3b-tf`: the path after `serve` names it. `DRY_RUN=1 ./start.sh`
 prints what a start would do (the model, the memory it needs and the docker command) without stopping or starting anything. To serve a different model directory of the same
-format and geometry, set `MODEL_ID` (and `MODEL_REVISION`, or leave it empty for the latest) beside `CHECKPOINT`. A `MODEL_ID` set by hand takes no preset revision pin.
+format and geometry (another Qwen4-35B-A3B FP8 snapshot, say), set `MODEL_ID` (and `MODEL_REVISION`, or leave it empty for the latest). A `MODEL_ID` set by hand takes no preset revision pin.
 
-## ABLIT (opt-in)
+### Not supported in this fork
 
-`ABLIT=1` serves NVIDIA's FP4 checkpoint with [drowzeys's Keys "house-qsa" abliteration overlay](https://huggingface.co/drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47)
-grafted in. The overlay replaces 24 tensors: `self_attn.o_proj` (weight and scale, MXFP8) of the 12 attention (QSA) layers (L3, 7, 11, ... 47), edited by a
-rank-1 refusal-direction projection and requantized. DeltaNet `out_proj`, every expert, the MTP head, the n-gram table, the vision tower and the chat template stay NVIDIA's
-(see the overlay's own `ABLIT_META.json`). The model has had its safety refusals removed; read the overlay's Responsible Use Agreement, which you accept to download it.
+The scripts still carry the upstream recipe's Qwen3.8 Flash Next paths, because the engine and patches are shared. They are **not maintained, tested or
+documented here**, and changes in this fork may break them without notice:
 
-The overlay is gated, free and approved automatically. Accept its terms at its Hugging Face page while logged in, then `export HF_TOKEN=hf_...` or `hf auth login`
-with that account, before:
+- `CHECKPOINT=nvfp4` (NVIDIA's FP4 QAD checkpoint of Qwen3.8 Flash Next, its own `tensorfold-qwen38` image and `qwen38-flash-next-tf` container).
+- `ABLIT=1` (an abliteration overlay that only fits that Flash Next checkpoint; `scripts/ablit_view.py`, `tools/test_ablit_view.py`).
+- `CHECKPOINT=int4` is refused outright: the engine has no INT4 path.
 
-```bash
-ABLIT=1 ./start.sh restart
-```
-
-Set `ABLIT=0` (the default) to return to the stock checkpoint. The first `ABLIT=1` start downloads the overlay's ~190 MB sidecar; the checkpoint itself is not downloaded
-again and is not modified. The replaced tensors have the stock tensors' dtypes and shapes, so the memory a start needs is the same; speed has not been measured with the overlay.
-
-How it is applied: `scripts/prepare.sh` runs [`scripts/ablit_view.py`](scripts/ablit_view.py), which builds a folder `$HF_CACHE/tensorfold-qwen38/ablit-b9ce18a6-c44f5b92` holding
-symlinks to every file of the stock snapshot, the sidecar as `tensors/house-qsa-oproj-mxfp8-L3-47.safetensors`, and a `model.safetensors.index.json` that points the 24 tensor
-names at it. TensorFold's engine reads the shards its index names, in path order, and takes a tensor from the first shard that holds it; the sidecar's path sorts before the
-stock `tensors/model-*` shards. The script refuses to build the folder if the sidecar does not hold exactly those 24 names, if a stock tensor has another dtype or shape, or if the
-sidecar would not sort first. It only works for `CHECKPOINT=nvfp4` at the pinned revision (`ABLIT=1` with another `MODEL_ID`, `MODEL_REVISION` or `CHECKPOINT=int4` stops with a message). Check it
-is active with `docker inspect -f '{{.Config.Cmd}}' qwen38-flash-next-tf`: the path after `serve` ends in `ablit-b9ce18a6-c44f5b92`.
-
-**What has been checked.** The folder builder against the real sidecar and the real stock index and shard headers (24 of 24 names, same dtypes and shapes), and offline tests
-(`tools/test_ablit_view.py`). A server has booted with `ABLIT=1` on this build and answered `/health`; `tools/exact.py`, `tools/needle.py` and a refusal check on it have **not** been run yet. The overlay author's own
-numbers (refusal32 32/32 on a thinking-off run of their TensorFold recipe) are theirs, not measured here. The edit changes the weights, so replies differ from the stock checkpoint's: the byte-identical
-checks in this repository compare a build against itself, not `ABLIT=1` against `ABLIT=0`.
+For Qwen3.8 Flash Next, use [the upstream recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold), which documents and measures it.
 
 ## Images and video
 
-The model's own vision tower (27 layers, 0.84 GiB, from the same checkpoint) turns images into tokens. The engine
+The model's own vision tower (bf16, from the same checkpoint) turns images into tokens. The engine
 decodes them itself (libjpeg-turbo for JPEG, libwebp's decoder for WebP, both built into the image) and runs the tower
 on the GPU. Send them as OpenAI-style content parts in a user message:
 
 ```bash
 IMG=$(base64 -w0 photo.jpg)
 curl -s http://<spark-address>:8888/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "model": "Qwen3.8-Flash-Next",
+  "model": "Qwen4-35B-A3B",
   "messages": [{"role": "user", "content": [
     {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,'"$IMG"'"}},
     {"type": "text", "text": "What is in this picture?"}]}],
@@ -298,7 +177,7 @@ passes `--vision-video-tokens`. It needs `VISION=1`, and takes OpenAI's part sha
 ```bash
 VID=$(base64 -w0 clip.mp4)
 curl -s http://<spark-address>:8888/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "model": "Qwen3.8-Flash-Next",
+  "model": "Qwen4-35B-A3B",
   "messages": [{"role": "user", "content": [
     {"type": "video_url", "video_url": {"url": "data:video/mp4;base64,'"$VID"'"}},
     {"type": "text", "text": "What happens in this clip?"}]}],
@@ -336,11 +215,8 @@ prefills only its new rows, but the vision tower still runs for every image each
 can be up to 96 MiB. `VISION=0 ./start.sh restart` serves text only and gives the 2 GiB vision workspace back to the
 KV pool.
 
-Measured on the Zig engine at TP=1 with `--vision` (warm, three reps): one image (1,217 tokens) 1.0 s to first token,
-10 images (3,035 tokens) 2.3 s. The first use of a new size is slower (a
-5,107-token image took 35 s). The Python helper those runs measured stayed at 0.84 GiB for the tower and peaked around 1–1.7 GiB. Text replies
-with vision on matched the text-only engine. Those timings are from that engine build; this recipe's own vision boot
-has not been taken while the text server is in use.
+Image timings have not been measured on Qwen4-35B-A3B yet; `tools/visioncheck.py` passes (see [Checks](#checks)). The upstream recipe's Flash Next
+timings are from an earlier engine build and a larger model, so they do not carry over.
 
 ## What `start.sh` and `scripts/prepare.sh` do
 
@@ -358,17 +234,15 @@ the docker command and changes nothing.
 **`scripts/prepare.sh`:**
 
 1. Preflight: Docker, disk.
-2. The image `tensorfold-qwen4-a3b:v1.2.7-93a2e93` (`tensorfold-qwen38:v1.2.7-93a2e93` with `CHECKPOINT=nvfp4`): TensorFold v1.2.7 (`TF_REF`) with every `patches/*.patch` applied and
-   built for the checkpoint's geometry (`TF_FLASHNEXT_GEOMETRY`, the image's `tf.geometry` label, which `start.sh` checks), Zig 0.17.0, libjpeg-turbo and libwebp's decoder
+2. The image `tensorfold-qwen4-a3b:v1.2.7-93a2e93`: TensorFold v1.2.7 (`TF_REF`) with every `patches/*.patch` applied and
+   built for Qwen4-35B-A3B's geometry (`TF_FLASHNEXT_GEOMETRY`, the image's `tf.geometry` label, which `start.sh` checks), Zig 0.17.0, libjpeg-turbo and libwebp's decoder
    (built from checksummed sources), FFmpeg 9.0.2 and `libtfvideo.so` (`zig build video`, off the paths the server probes) and
    the wheel's `libpdfium.so`, on `nvcr.io/nvidia/pytorch:26.07-py3`; the build runs `fatbins native video`. `libtfgrammar.so` is copied out of TensorFold's v1.2.7 release archive
    (SHA-256 pinned in `config.sh`, the same as the release's own `.sha256`). It tries a matching prebuilt image from GitHub
-   Container Registry first (`PULL=0` builds locally). No image of the v1.2.7 patch set is published yet, so the first run builds it; the v1.1.4 image
-   (`v1.1.4-eab8582-4baf16137ecd`) stays in the registry.
+   Container Registry first (`PULL=0` builds locally). No image of this patch set is published yet, so the first run builds it.
 3. The checkpoint, at the pinned revision.
-4. A check that it is a checkpoint of the image's geometry and format (`qwen4_moe` block-128 FP8 for Qwen4-35B-A3B, `qwen4_exp` ModelOpt NVFP4 for Flash Next) and every shard present.
-5. Qwen4 only: the folder with the Hugging Face tokenizer at its top (`scripts/compat_view.py`, [above](#choosing-the-checkpoint)).
-6. With `ABLIT=1` only: the overlay's sidecar from Hugging Face, and the checkpoint folder with it grafted in ([ABLIT](#ablit-opt-in)).
+4. A check that it is a checkpoint of the image's geometry and format (`qwen4_moe`, block-128 FP8) and every shard present.
+5. The folder with the Hugging Face tokenizer at its top (`scripts/compat_view.py`, [above](#the-checkpoint)).
 
 ```bash
 scripts/prepare.sh
@@ -382,8 +256,8 @@ PREPARE=1 ./start.sh restart
 (the container shares the host's kernel), the Nsight profilers, and Debian's `python3-pip`/`python3-setuptools` with their
 vendored `urllib3` and `msgpack` copies, then reinstalls `python3-yaml`, which `apt-get autoremove` otherwise takes and which
 the container-side checkpoint download imports. It never touches `$IMAGE`: it tags
-`tensorfold-qwen38:<tag>-hardened-<hash>` beside it, and you serve that one with
-`IMAGE=tensorfold-qwen38:<tag>-hardened-<hash> ./start.sh restart`. Nothing in `prepare.sh` or `start.sh` runs it, so the
+`tensorfold-qwen4-a3b:<tag>-hardened-<hash>` beside it, and you serve that one with
+`IMAGE=tensorfold-qwen4-a3b:<tag>-hardened-<hash> ./start.sh restart`. Nothing in `prepare.sh` or `start.sh` runs it, so the
 default image and its published tag are unchanged.
 
 Two knobs, both off by default because both trade reproducibility for CVE counts: `APT_UPGRADE=1` (an `apt-get upgrade`, so
@@ -392,15 +266,15 @@ upgraded unless you name it). `PIP_UNINSTALL="wandb jupyterlab notebook nbconver
 that still carries them — the pinned `26.07-py3` does not, so it is empty here.
 
 The script calls no scanner (nothing here is installed to run one) and promises no CVE count: [issue #77](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues/77)
-reports 28 CRITICAL and 628 HIGH falling to 0 and 0, measured on the older `zig-db28187` image, and no scan has been run
-against this one. What it does promise is a gate you can trust without a scanner: the new tag is kept only if
+(upstream) reports 28 CRITICAL and 628 HIGH falling to 0 and 0, measured on the upstream recipe's older `zig-db28187` image, and no scan has been run
+against this fork's image. What it does promise is a gate you can trust without a scanner: the new tag is kept only if
 `tensorfold-native --help` and `tensorfold-native serve --help` still run, the decoders are still where the engine looks, and
 `yaml, requests, filelock, fsspec, packaging, huggingface_hub` plus the `hf` CLI are still there for the download path —
 otherwise it removes the tag and leaves `$IMAGE` alone. Run it and the check yourself:
 
 ```bash
 scripts/harden.sh                                    # ~1 min on a cached base
-trivy image --severity CRITICAL,HIGH tensorfold-qwen38:v1.2.7-93a2e93-hardened-<hash>   # your scanner, your counts
+trivy image --severity CRITICAL,HIGH tensorfold-qwen4-a3b:v1.2.7-93a2e93-hardened-<hash>   # your scanner, your counts
 ```
 
 One expectation to set: the image does not get smaller. The purged files go into a later layer as whiteouts, so the base's
@@ -408,65 +282,46 @@ layers still hold their bytes; what changes is the filesystem the server — and
 
 ## KV and memory
 
-KV is FP8 by default (`KV_DTYPE=fp8`). It is lossy: about 98.8% top-1 agreement with a bf16 cache, so a free-running
+KV is FP8 by default (`KV_DTYPE=fp8`). It is lossy (about 98.8% top-1 agreement with a bf16 cache, measured upstream on Flash Next), so a free-running
 reply can differ from the bf16 one. `KV_DTYPE=bf16` is the exact cache. FP8 works together with image input.
-The format is adapted from MiaAI-Lab's GLM recipe patch `0038-glm-kv-fp8`.
+The format is adapted from MiaAI-Lab's GLM recipe patch `0038-glm-kv-fp8`. FP8 stores keys with both scales and values as codes; the indexer key
+(256 bytes) and pooled blocks (64 bytes) stay bf16.
 
-One token's cache at TP=1, the attention layers plus the MTP head's:
+One token's cache at TP=1, the 10 attention layers plus the MTP head's:
 
-| | Flash Next (12 + 1 layers) | one 262,144-token sequence | Qwen4-35B-A3B (10 + 1 layers) | one 262,144-token sequence |
-| --- | ---: | ---: | ---: | ---: |
-| bf16 | 30,784 | 7.52 GiB | 26,048 | 6.36 GiB |
-| fp8 | 17,888 | 4.37 GiB | 15,136 | 3.70 GiB |
+| | bytes a token | one 262,144-token sequence |
+| --- | ---: | ---: |
+| bf16 | 26,048 | 6.36 GiB |
+| fp8 | 15,136 | 3.70 GiB |
 
-**Qwen4-35B-A3B leaves far more room.** The engine reports a 39.49 GiB model (vision tower included; `MemAvailable`
-fell by about 41 GiB at load), and with vision on, `PARALLEL=5` and fp8 KV, "5 streams at once, 4.00 GiB each at a 262144-token window (fp8 caches), of 65.6 GiB
-left after a 9.0 GiB reserve; ... a 22.8 GiB prompt cache" (2026-12-03). Five full windows take 20 GiB, so the prompt cache is about five times Flash Next's,
-and `PARALLEL` up to 16 fits at full windows (16 x 4.00 = 64 GiB; calculated from the sizes above, not run). The FP8 n-gram table (19.1 GiB) is read through the page cache
-like Flash Next's. The rest of this section's numbers are Flash Next's (`CHECKPOINT=nvfp4`).
+**The pool.** The engine reports a 39.49 GiB model (vision tower included; `MemAvailable` fell by about 41 GiB at load), and with vision on,
+`PARALLEL=5` and fp8 KV it said "5 streams at once, 4.00 GiB each at a 262144-token window (fp8 caches), of 65.6 GiB left after a 9.0 GiB reserve;
+... a 22.8 GiB prompt cache" (2026-12-03). The pool is `MemAvailable` after the weights load, minus `TENSORFOLD_MEMORY_RESERVE_GIB` (9 GiB), and with
+`VISION=1` minus 2 GiB kept for the vision path (`TENSORFOLD_VISION_WORKSPACE_MIB`). It follows the free memory at start (other containers on the machine
+shrink it), and each GiB less reserve adds a GiB to it. `VISION=0` returns the 2 GiB workspace to the pool. The FP8 n-gram table (19.1 GiB) is read from
+disk by the host through the page cache, not held on the GPU, and each GiB the reserve gives up is a GiB of page cache that table loses.
 
-FP8 stores keys with both scales and values as codes. The indexer key (256 bytes) and pooled blocks (64 bytes) stay
-bf16. For scale, a 1,048,576-token sequence would take 17.46 GiB of fp8 cache and 30.06 GiB of bf16; the window
-this build serves stops at 262,144 (below).
-
-**Total available KV cache with the default checkpoint (NVIDIA FP4): about 27 to 29 GiB, roughly 1.4 to 1.6 million fp8 tokens.** That is the pool the engine
-reports at start (the server log line "N streams at once, 4.78 GiB each ... of 29.0 GiB left after a 9.0 GiB reserve"), measured on a Spark with vision on and
-`PARALLEL=5`: 28.0, 29.0 and 27.3 GiB on three starts. The engine counts 4.78 GiB for each stream at a 262,144-token window. Loading the weights takes about
-81 GiB of memory (the 26.8 GiB NVFP4 n-gram table is read from disk by the host through the page cache, not held on the GPU). The pool is `MemAvailable` after
-the weights load, minus `TENSORFOLD_MEMORY_RESERVE_GIB` (9 GiB), and with `VISION=1` minus 2 GiB kept for the vision path (`TENSORFOLD_VISION_WORKSPACE_MIB`; the tower
-peaks around 0.9-1.7 GiB). It follows the free memory at start (other containers on the machine shrink it), and each GiB less reserve adds a GiB to it.
-`VISION=0` returns the 2 GiB helper workspace to the pool.
-
-**Every stream gets a full window when the server starts.** Five windows take 23.9 GiB, and what is left of the pool is the prompt cache (3.4 to 5.1 GiB
-on the starts above). A `PARALLEL` whose windows do not all fit is refused at start: `PARALLEL=8` at 262,144 tokens needs 38.27 GiB and the server answered
-"the CUDA memory budget leaves 27.22 GiB". Within the pool, a request is admitted when its prompt plus its reply budget (`max_tokens`) fits beside the others;
-one that does not fit is refused, not queued.
+**Every stream gets a full window when the server starts.** Five full windows take 20 GiB; what is left of the pool is the prompt cache (22.8 GiB above).
+`PARALLEL` up to 16 fits at full windows (16 x 4.00 = 64 GiB; calculated from the sizes above, not run), at the cost of the prompt cache. A `PARALLEL`
+whose windows do not all fit is refused at start. Within the pool, a request is admitted when its prompt plus its reply budget (`max_tokens`) fits beside
+the others; one that does not fit is refused, not queued.
 
 **The prompt cache is a cap, not a reservation.** On CUDA the prompt cache takes at most what the weights and the streams leave, so `--prompt-cache-gib` (pass it after the defaults:
-`./start.sh restart --prompt-cache-gib 12`) can only lower the 3.4 to 5.1 GiB above, never raise it: at 5 streams a larger value changes nothing, and it binds only when the leftover is bigger
-(a smaller `PARALLEL` or `--context`). `--prompt-cache-over-cap` is refused on CUDA (it lifts a Mac's 70% cap). A larger cache for long multi-turn prompts costs streams or
-window length: `PARALLEL=4` leaves one window's 4.78 GiB more for the cache than five do ([#81](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues/81)).
+`./start.sh restart --prompt-cache-gib 12`) can only lower it, never raise it. `--prompt-cache-over-cap` is refused on CUDA (it lifts a Mac's 70% cap). More streams or a
+longer window cost prompt cache, and multi-turn use re-reads its history on every turn once the cache is too small to keep it.
 
-`PARALLEL=6` at 262,144 tokens (28.7 GiB) fits only with a smaller reserve. We tried `TENSORFOLD_MEMORY_RESERVE_GIB=7`: it started ("28.9 GiB left after a 7.0 GiB
-reserve"), `tools/exact.py`, `toolcheck.py` and `visioncheck.py` passed and decode speed was unchanged, but the prompt cache fell to 0.2 GiB and
-`tools/prompt_reuse.py 30000` failed (a 32k-token follow-up resumed 4.7% of its prompt and prefilled again, 13.8 s). Multi-turn use then re-reads its history on
-every turn, so we left the default at 5. Each GiB the reserve gives up is a GiB of page cache the n-gram table loses, so it is not free. For more streams, lower `CONTEXT` instead: eight streams at 163,840 tokens need about 24 GiB (calculated from the sizes above, not run).
-
-**262,144 is the maximum window on this build.** The Flash Next CUDA engine of TensorFold v1.2.7 has no YaRN
-extension: the family refuses a scaled rope (`families/flashnext/cuda_config.zig`), so the 1,048,576-token window the
-older recipes offered is not reachable for Flash Next, and `start.sh` stops any larger setting. Restoring it needs engine
-support and a re-measurement (#89). Qwen4-35B-A3B needs no YaRN for more (its native window is larger, and patch `0015` builds the engine with it), but
-`start.sh` keeps the same cap until a longer window has been run through `tools/context_boundary.py` and the needle test on it.
+**262,144 is the maximum window on this build.** The engine has no YaRN extension (the Flash Next family refuses a scaled rope), and Qwen4-35B-A3B needs none for more:
+its native window is larger, and patch `0015` builds the engine with it. `start.sh` still keeps the window capped at 262,144 until a longer window has been run through `tools/context_boundary.py` and the needle test on it.
 
 `prepare.sh` and `start.sh` refuse to run when `MemAvailable` is under 9 GiB (`MEM_FLOOR_GIB`). Keep at least 9 GiB
 free under load. On this machine, exhausting unified memory freezes it.
 
-### Kernel `NV_ERR_NO_MEMORY` messages under load (issue #33)
+### Kernel `NV_ERR_NO_MEMORY` messages under load (upstream issue #33)
 
-Under a long mixed load the stock 1.0.0 engine could log `NV_ERR_NO_MEMORY ... _memdescAllocInternal` in the kernel log while `MemAvailable` stayed above 30 GiB, with no
+This was seen upstream with Qwen3.8 Flash Next and has not been looked for on Qwen4-35B-A3B. Under a long mixed load the stock 1.0.0 engine could log `NV_ERR_NO_MEMORY ... _memdescAllocInternal` in the kernel log while `MemAvailable` stayed above 30 GiB, with no
 failed request. The cause traced to the `cuMemCreate` calls that grow a kept prompt state, and to 64 KiB system-memory pages that must be physically contiguous
 (NVIDIA's driver retries eligible allocations with 4 KiB pages). The opt-in mitigation patch of the 1.0.0 recipe (`TF_FLASHNEXT_SYSTEM_CACHE`, `TF_FLASHNEXT_RING_CACHE`) is not
-part of the v1.1.4 patch series, and those settings do not exist in this build. We have not re-run the reproduction load on v1.1.4, so we do not know whether the messages still appear.
+part of the v1.1.4 patch series, and those settings do not exist in this build. The reproduction load was not re-run on v1.1.4 or later, so it is not known whether the messages still appear.
 
 The driver-side workaround is independent of the engine: the nvidia module option `NVreg_RegistryDwords="RmEnableLargePageSizeSysmemDefault=0"` (reboot) makes default
 system-memory allocations start at 4 KiB. In one 45-minute run on kernel 6.17.0-1031-nvidia with the 1.0.0 engine it gave 0 messages against 139, at 58.6 instead of 62.8 tok/s.
@@ -491,37 +346,40 @@ Every setting lives in [`scripts/config.sh`](scripts/config.sh). Override it fro
 | `MAX_VIDEOS` | `4` | videos a request (`--vision-max-videos`, 1 to 16), with `VIDEO=1` |
 | `TENSORFOLD_VIDEO_TOKENS` | `16384` | the rows a request's videos share (`--vision-video-tokens`, 64 to 262,144), with `VIDEO=1` |
 | `TENSORFOLD_VISION_WORKSPACE_MIB` | `2048` | kept out of the KV budget for the vision path (the tower and its scratch) |
-| `SERVED_NAME` | `Qwen4-35B-A3B` | the model id in `/v1/models` (`Qwen3.8-Flash-Next` with `CHECKPOINT=nvfp4`) |
+| `SERVED_NAME` | `Qwen4-35B-A3B` | the model id in `/v1/models` |
 | `PORT` / `HOST` | `8888` / `0.0.0.0` | where the API listens |
 | `KV_DTYPE` | `fp8` | lossy (~98.8% top-1 agreement with bf16, about 1.8x the pool). `bf16` is exact. Works with `VISION=1`. Adapted from MiaAI-Lab's GLM recipe patch `0038-glm-kv-fp8` |
-| `TENSORFOLD_MEMORY_RESERVE_GIB` | `9` | kept free when the engine sizes the pool (9 since the v1.1.4 build's patch 0014; five full windows need 23.9 GiB). `prepare.sh` and `start.sh` refuse a Spark below this |
+| `TENSORFOLD_MEMORY_RESERVE_GIB` | `9` | kept free when the engine sizes the pool (five full windows need 20 GiB). `prepare.sh` and `start.sh` refuse a Spark below this |
 | `TF_FLASHNEXT_DRAFTS` | `6` | drafts a round at most |
 | `TF_FLASHNEXT_CONFIDENCE` / `TF_FLASHNEXT_SHARED_DRAFTS` | `-0.4` / `0` | the draft chain keeps draft j while the running product of the draft probabilities is at least 0.4 (v1.2.7's default, the rule the v1.1.4 build's patch 0017 restored). `SHARED_DRAFTS=0` keeps that rule beside other open streams too, where v1.2.7 would switch greedy chains to 0.6 a draft. Only the number of drafts changes, never a reply |
 | `TF_FLASHNEXT_CHUNK` | `3072` | prompt rows a pass (v1.2.7's default 1,536; the v1.1.4 build used 3,072). About 4% faster prefill for 0.8 GiB of the prompt cache; a stream decoding beside a prompt waits up to one pass |
 | `TF_FLASHNEXT_DRAFT_HEAD` | `affine4` | the MTP draft head's rows in 4 bits (a fourth of the bytes a chained draft reads); v1.2.7's default is `bf16`. Drafts are only proposals, so replies do not change |
-| `TF_FLASHNEXT_PROMPT_EXPERT_TILE` | `2` | NVFP4 prompt experts on shared-memory K32 tiles, gate/up and down (`1` gate/up only, `0` off): upstream's opt-in adaptation of the v1.1.4 build's patch 0004/0014 tile |
-| `TF_FLASHNEXT_PROMPT_MX128` | `1024` | prompt passes put MXFP8 projections this many columns wide or more on patch 0004's tile (+7-9% prefill; prompt rows within the exact kernels' rounding bound, not their bits). `0` keeps the exact kernels |
+| `TF_FLASHNEXT_PROMPT_EXPERT_TILE` | `2` | no effect on Qwen4-35B-A3B-FP8 (below). NVFP4 prompt experts on shared-memory K32 tiles, gate/up and down (`1` gate/up only, `0` off): upstream's opt-in adaptation of the v1.1.4 build's patch 0004/0014 tile |
+| `TF_FLASHNEXT_PROMPT_MX128` | `1024` | no effect on Qwen4-35B-A3B-FP8 (below). Prompt passes put MXFP8 projections this many columns wide or more on patch 0004's tile (+7-9% prefill; prompt rows within the exact kernels' rounding bound, not their bits). `0` keeps the exact kernels |
 | `TF_FLASHNEXT_HC_UPMIX` | `1` | patch 0006: the hyper-connection up-projection mixes its own rows in its epilogue. Same bits; `0` restores the old path |
 | `TF_FLASHNEXT_HEAD_TWOSTAGE` | `1` | patch 0007: the verify pass's `lm_head` in two exact stages. Same bits; `0` restores the old path |
 | `TF_FLASHNEXT_ATTN_RAW` | `1` | patch 0009: prompt attention stages raw fp8 KV codes (needs `KV_DTYPE=fp8`). Same bits; `0` restores the old path |
-| `TF_FLASHNEXT_PROMPT_FP4_TC` | `0` | patch 0008: `1` runs the prompt passes' routed MoE `gate_up` on block-scaled FP4 mma (about +12-15% prefill). Changes the numbers |
+| `TF_FLASHNEXT_PROMPT_FP4_TC` | `0` | no effect on Qwen4-35B-A3B-FP8 (below). Patch 0008: `1` runs the prompt passes' routed MoE `gate_up` on block-scaled FP4 mma (about +12-15% prefill). Changes the numbers |
 | `TF_FLASHNEXT_QSA_TC` | `0` | patch 0010: `1` scores the QSA indexer of prompt passes on bf16 tensor cores (about +3% prefill at 64k, +1% at 16k). Changes the top-512 near-ties, so replies can differ |
 | `TF_FLASHNEXT_GDN_WY` | `0` | patch 0011: `1` runs the DeltaNet recurrence of prompt passes (128 rows or more, no prompt-cache mark inside) chunkwise on bf16 tensor cores: the kernel is 2.2-2.5x faster, about +3% to +7% prefill at 16k and 64k tokens. Not bit-exact (another order of sums), so replies can differ in wording |
 | `TF_FLASHNEXT_WARM_ASYNC` | `1` | patch 0012: the n-gram file hints of the next prompt chunk run on a helper thread joined before the pass returns (+6% prefill at 16k tokens on fresh prompts). Same bits; `0` restores the synchronous hints |
-| `TF_FLASHNEXT_TABLE_WARM` | `1` | the n-gram table (26.8 GiB for Flash Next, 19.1 GiB for Qwen4-35B-A3B) is read into the page cache after load (about 40 s in the background, reclaimable): text the server has not seen reads RAM, not the NVMe (+4% decode at one stream and +2% prefill on fresh text). Same bits; `0` leaves it to the page cache's own pace |
-| `TF_FLASHNEXT_CHUNK_SOLO` | unset | rows of a prompt pass while no other stream decodes; `8192` is +4.5% prefill at 16k tokens and exact, but takes 2.6 GiB of the 4.4 GiB prompt cache and makes a request that arrives during a lone prefill wait up to one 8,192-row pass |
+| `TF_FLASHNEXT_TABLE_WARM` | `1` | the n-gram table (19.1 GiB) is read into the page cache after load (about 40 s in the background, reclaimable): text the server has not seen reads RAM, not the NVMe (+4% decode at one stream and +2% prefill on fresh text). Same bits; `0` leaves it to the page cache's own pace |
+| `TF_FLASHNEXT_CHUNK_SOLO` | unset | rows of a prompt pass while no other stream decodes; `8192` is +4.5% prefill at 16k tokens and exact, but takes 2.6 GiB of the prompt cache and makes a request that arrives during a lone prefill wait up to one 8,192-row pass |
 | `TF_FLASHNEXT_MOE_B16` | `0` | patch 0013: `1` stores the MoE slots (each expert's output row) in bf16 in passes of 256 rows or more and rounds them to bf16 when smaller passes read them: about +4% prefill (+3.7% at 16k, +4.3% at 64k tokens). Changes the numbers, so replies differ in wording from the exact path |
 | `TF_FLASHNEXT_WARM_AHEAD` | `1` | the next prompt chunk's n-gram rows are hinted to the page cache during the current one (upstream opt-in) |
 | `TF_FLASHNEXT_SAMPLED_HEADS` / `TF_FLASHNEXT_KEEP_LATE` / `TF_FLASHNEXT_SHARED_SIDE` / `TF_FLASHNEXT_GDN_LANES` | `1` | v1.2.7's defaults, listed so a `.env` can turn them off: sampled requests in the batched draft pass, pending DeltaNet rows instead of a replay, the shared expert on a side stream, a shared round's DeltaNet steps in one launch (the v1.1.4 build's patches 0007, 0012 and 0016) |
 | `TF_FLASHNEXT_HEAD_KV` | unset | `fp8` keeps the MTP head's own cache in fp8 under `KV_DTYPE=fp8`; unset, it stays bf16 while the stream fits its charge (patch 0003) |
-| `CHECKPOINT` | `fp8` | `fp8` serves `Qwen/Qwen4-35B-A3B-FP8`, `nvfp4` serves `nvidia/Qwen3.8-Flash-Next-FP4-Local` (each with its own image, container and state folder). `int4` is not supported. `MODEL_ID` / `MODEL_REVISION` override the model |
-| `MODEL_REVISION` | `4d35041f…` | the checkpoint commit this recipe serves (`b9ce18a6…` for `nvfp4`) |
-| `ABLIT` | `0` | `1` serves the checkpoint with drowzeys's Keys house-qsa abliteration overlay ([above](#ablit-opt-in)); gated, needs `HF_TOKEN`. Only with `CHECKPOINT=nvfp4` at the pinned revision |
+| `CHECKPOINT` | `fp8` | `fp8` serves `Qwen/Qwen4-35B-A3B-FP8`, the only checkpoint this fork supports ([Not supported in this fork](#not-supported-in-this-fork)). `MODEL_ID` / `MODEL_REVISION` override the model |
+| `MODEL_REVISION` | `4d35041f…` | the checkpoint commit this recipe serves |
 
 `TF_FLASHNEXT_PROMPT_EXPERT_TILE`, `TF_FLASHNEXT_PROMPT_MX128` and `TF_FLASHNEXT_PROMPT_FP4_TC` act on NVFP4 and MXFP8 weights only: on Qwen4-35B-A3B-FP8 (FP8 experts,
-bf16 projections) they change nothing. The other switches work on both.
+bf16 projections) they change nothing. They stay in `scripts/config.sh` because the engine and patches are shared with the upstream recipe.
 
-KV is fp8 (or bf16). The NVIDIA checkpoint's NVFP4 n-gram table (26.8 GiB; Qwen4-35B-A3B's FP8 table is 19.1 GiB) is read from disk by the host
+**Where the switch numbers come from.** The `TF_FLASHNEXT_*` switches and their defaults were tuned upstream on Qwen3.8 Flash Next, and the speedups quoted in
+this table (and in [What the patches are](#what-the-patches-are)) were measured there. On Qwen4-35B-A3B only the defaults have been measured, together
+([Performance](#performance)); a switch's effect on its own has not been re-measured here.
+
+KV is fp8 (or bf16). The FP8 n-gram table (19.1 GiB) is read from disk by the host
 (`TF_FLASHNEXT_GATHER_READ=pread` by default, with read-ahead of the next prompt chunk; `TF_FLASHNEXT_WARM_AHEAD=0` turns that off).
 
 ### Thinking and sampling
@@ -541,12 +399,12 @@ the model was still thinking.
   sampled reply, and `"draft": false` comparisons are reproducible; `tools/exact.py` and the sampled-exactness checks run that way). `TENSORFOLD_SEED_SALT=<integer>`
   changes every derived seed at once.
 - **A nonzero `presence_penalty` or `frequency_penalty` is refused with HTTP 400** ("not supported by backend 'cuda': send 0 or leave them out"): TensorFold
-  v1.2.7 applies them only for other CUDA families and refuses them for Flash Next, where v1.1.4 accepted and ignored them. Clients that send the model
-  card's `presence_penalty: 1.5` must drop it. `repetition_penalty` is still accepted and has no effect, and out-of-range sampling values such as
+  v1.2.7 applies them only for other CUDA families and refuses them for the Flash Next family, which serves Qwen4-35B-A3B. Clients that send a
+  `presence_penalty` (some model cards recommend one) must drop it. `repetition_penalty` is still accepted and has no effect, and out-of-range sampling values such as
   `temperature: -1` are not rejected. Use `top_p`, `top_k`, `min_p` and `temperature` to steer repetition.
-- **A control token in the reasoning ends the turn.** The engine stops on the checkpoint's end tokens (`<|endoftext|>` 248044 and `<|im_end|>` 248046 in its
-  `eos_token_id`; the report saw `<|im_start|>` 248045 stop a reply too). If the model writes one while it is still thinking, for example when it quotes it in its analysis, the reply stops right there
-  with `finish_reason: "stop"`, empty `content` and a cut `reasoning_content` ([#76](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues/76)).
+- **A control token in the reasoning ends the turn.** The engine stops on the checkpoint's end tokens (its `eos_token_id`). If the model writes one while it is still
+  thinking, for example when it quotes it in its analysis, the reply stops right there with `finish_reason: "stop"`, empty `content` and a cut `reasoning_content`
+  (reported upstream on Flash Next, [#76](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold/issues/76); the same engine path serves Qwen4-35B-A3B).
   A client can treat a `stop` with empty `content` as a failed turn and retry with `enable_thinking: false`.
 - **`tool_choice: "required"`, a named function and structured output** are enforced by the engine's grammar library, `libtfgrammar.so` (xgrammar), which the image takes
   prebuilt from TensorFold's v1.2.7 release archive. With thinking off, `required` still gives the model no room to reason before the call: the grammar forces a call from the
@@ -575,8 +433,10 @@ the model was still thinking.
 ## What the patches are
 
 `patches/*.patch` are this recipe's changes to TensorFold v1.2.7 (commit `93a2e93e`), applied with `git apply` in the checkout root by `scripts/prepare.sh`.
-`0001` to `0013` were made for Qwen3.8 Flash Next; `0014` to `0016` add Qwen4-35B-A3B. Every image carries all sixteen; the geometry is a build setting.
-Drafted replies are still checked: a drafted reply matches `"draft": false`.
+`0001` to `0013` come from the upstream recipe, made for Qwen3.8 Flash Next on the engine Qwen4-35B-A3B shares; `0014` to `0016` are this fork's and make
+that engine serve Qwen4-35B-A3B. The image carries all sixteen, built for Qwen4-35B-A3B's geometry. Speedups quoted for `0001` to `0013` were measured upstream
+on Flash Next. `0001` (NVIDIA's quantized vision tower) and `0004` and `0008` (MXFP8 and NVFP4 weights) are for formats Qwen4-35B-A3B-FP8 does not use:
+its vision tower is bf16 and its experts FP8. Drafted replies are still checked: a drafted reply matches `"draft": false`.
 
 | Patch | What it does |
 | --- | --- |
@@ -596,22 +456,8 @@ Drafted replies are still checked: a drafted reply matches `"draft": false`.
 | `0015` | the Flash Next CUDA engine built for a second geometry: `TF_FLASHNEXT_GEOMETRY=qwen4-35b-a3b` at build time compiles the kernels with `-DTF_FN_A3B` (`flashnext_geometry.cuh`: 32 DeltaNet value heads, hidden 2,048, the hyper-connection mixer's widths) and the host with `flashnext_a3b` (`cuda_prompt_wt.zig`: 40 layers, 16 query heads, 256 experts top-8, MoE width 512, a 1,048,576 window). The literal top-k, slot counts, head counts and `dims == 2560` gates become those constants; Triton glue captured at Flash Next widths is refused for that build (the engine's own glue runs). Unset, or `qwen3.8-flash-next`, builds the same engine as before |
 | `0016` | block-128 FP8 checkpoints (`quant_method: "fp8"`, `weight_block_size: [128, 128]`, Qwen's own FP8 releases): the config check accepts them for the built geometry, and the FP8 expert loader takes fp32 `weight_scale_inv` (it took bf16), with the memory estimate counting them. Tests: an fp32-scale expert set (a scale bf16 cannot hold, an infinite scale refused) and Qwen4-35B-A3B-FP8's own `config.json` |
 
-The v1.1.4 build carried seventeen patches. v1.2.7 has most of the rest itself, and the recipe sets its switches for them in `scripts/config.sh`:
-
-| v1.1.4 patch | In v1.2.7 |
-| --- | --- |
-| `0004` prompt expert tile | upstream's opt-in K32 staging, adapted from it (`TF_FLASHNEXT_PROMPT_EXPERT_TILE=2`) |
-| `0006`, `0014`, `0015` prefill kernels | the MXFP8 prompt tile is patch `0004` here; the rest is upstream's own prompt work (hyper-connection writeback and normalize in one launch, 256-column normalize, the shared expert's down projection straight into its slot, 128 x 128 BF16 prompt tiles). The fused HC2 read-out, the drain-free chunks and the larger head pieces are not ported (about 1% between them) |
-| `0007` sampled streams in the batched head | upstream, on by default (`TF_FLASHNEXT_SAMPLED_HEADS`) |
-| `0008`, `0011` GPU top-k candidates, host draws | upstream's `fn_row_topk` candidates, on by default (`TF_FLASHNEXT_GPU_TOPK`); the host draw threads are not ported |
-| `0009` round cost model | dropped (it was off) |
-| `0010` n-gram rows of all lanes at once | upstream: a shared pass gathers every lane's rows on a thread |
-| `0012` DeltaNet rows kept pending | upstream, on by default (`TF_FLASHNEXT_KEEP_LATE`) |
-| `0013` `pread` n-gram reader, read-ahead, chunk tail | upstream's positional reader is the Linux default (`TF_FLASHNEXT_PLE_IO`) and `TF_FLASHNEXT_WARM_AHEAD` its read-ahead; the draft-token read-ahead and the tail rule are not ported |
-| `0016` shared expert side stream, lane-batched DeltaNet | upstream, on by default (`TF_FLASHNEXT_SHARED_SIDE`, `TF_FLASHNEXT_GDN_LANES`) |
-| `0017` running-product stop rule | upstream's default `TF_FLASHNEXT_CONFIDENCE=-0.4`; `TF_FLASHNEXT_SHARED_DRAFTS=0` keeps it beside other streams |
-
-Whether the pieces that were not ported still matter is a measurement of the v1.2.7 build, not yet made.
+The upstream recipe's history before TensorFold v1.2.7 (the v1.1.4 build's seventeen patches and which of them v1.2.7 took in) is in its
+[README](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold#what-the-patches-are) and in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Checks
 
@@ -632,22 +478,22 @@ Whether the pieces that were not ported still matter is a measurement of the v1.
 ```
 start.sh      set up (first run) and start the server
 stop.sh       stop it
-scripts/      prepare.sh, config.sh, harden.sh, publish-image.sh, banner.sh, ablit_view.py, compat_view.py
+scripts/      prepare.sh, config.sh, harden.sh, publish-image.sh, banner.sh, compat_view.py
+              (ablit_view.py is the upstream recipe's, Flash Next only, unsupported here)
 patches/      this recipe's changes, applied onto TensorFold v1.2.7 at TF_REF
 tools/        checks
-.github/      issue and pull request templates, GitHub Sponsors
+.github/      issue and pull request templates
 CREDITS.md    who and what this builds on
-CHANGELOG.md  upgrade notes
+CHANGELOG.md  upgrade notes (entries before 2026-12-03 are the upstream recipe's)
+docs/         the upstream recipe's working notes on Flash Next (historical)
 NOTICE        third-party notices
 ```
 
 ## License
 
 MIT, see [`LICENSE`](LICENSE). The model weights, downloaded from Hugging Face and not part of this repository, are
-under the checkpoint's own license: the default `Qwen/Qwen4-35B-A3B-FP8` under the [Apache License 2.0](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/blob/main/LICENSE) (its model card and
-`LICENSE` file); for Flash Next (the `ABLIT=1` overlay inherits NVIDIA's and the Qwen license, and has its own Responsible Use Agreement): the default NVIDIA FP4 checkpoint under the
-[NVIDIA Open Model Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/) (its base model, Qwen3.8 Flash Next, is under the
-Qwen Community License 1.0), and the INT4 checkpoint (db281878 recipe only) under the Qwen Community License 1.0 per its model card.
+under the checkpoint's own license: `Qwen/Qwen4-35B-A3B-FP8` under the [Apache License 2.0](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/blob/main/LICENSE) (its model card and
+`LICENSE` file). The unsupported Flash Next checkpoints the scripts can still fetch have their own licenses (see their model cards and the upstream recipe).
 
 **Third-party software in the image.** The image `scripts/prepare.sh` builds is based on NVIDIA's PyTorch container
 `nvcr.io/nvidia/pytorch:26.07-py3`, redistributed as a value-added runtime image. The NVIDIA software in it is
@@ -673,19 +519,21 @@ covers this repository's scripts only.
   MIT License like the rest of `patches/`.
   Several of the v1.1.4 build's patches (0004 to 0017) are now part of TensorFold v1.2.7 in upstream's own form; upstream credits MiaAI-Lab for the K32
   expert staging it adapted from patch 0014.
-- **Earlier db281878 series** (on `main`): free after drain and admission reclaim (patch 0029) and image prompts in the prompt cache (patch 0030) by [tempeste](https://github.com/tempeste), now built
+- **Upstream's earlier db281878 series:** free after drain and admission reclaim (patch 0029) and image prompts in the prompt cache (patch 0030) by [tempeste](https://github.com/tempeste), now built
   into TensorFold v1.1.4; sliced fills one at a time (patch 0021) by [BadAd84](https://github.com/BadAd84) (PR #53).
-- **Models:** [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and its [FP8 release](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) (the default checkpoint),
-  and [Qwen3.8 Flash Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), by the Qwen team (Alibaba).
+- **The recipe this is forked from:** [Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold)
+  by MiaAI-Lab (Mia's AI Lab) and its contributors: the scripts, the checks, the Flash Next engine patches and most of this README.
+- **Models:** [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and its [FP8 release](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) (the checkpoint this fork serves),
+  and [Qwen3.8 Flash Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), whose architecture Qwen4-35B-A3B shares, by the Qwen team (Alibaba).
 - **Patches 0014 to 0016 (Qwen4-35B-A3B):** written for this recipe, MIT License like the rest of `patches/`; `0014`'s model-type alias is backported from
   TensorFold's own `main` (commit `54c7d03a`, Ash Hart and the TensorFold contributors).
-- **Flash Next checkpoint (`CHECKPOINT=nvfp4`):** NVIDIA's [FP4 QAD export](https://huggingface.co/nvidia/Qwen3.8-Flash-Next-FP4-Local) (Model Optimizer).
-- **INT4 checkpoint** (served by the db281878 recipe on `main`, not by this branch): [azampatti](https://huggingface.co/azampatti)'s
+- **Upstream's Flash Next checkpoint (`CHECKPOINT=nvfp4`, unsupported here):** NVIDIA's [FP4 QAD export](https://huggingface.co/nvidia/Qwen3.8-Flash-Next-FP4-Local) (Model Optimizer).
+- **INT4 checkpoint** (served by the upstream db281878 recipe, not by this fork): [azampatti](https://huggingface.co/azampatti)'s
   [`azampatti/Qwen3.8-Flash-Next-125B-A5B-INT4-AutoRound`](https://huggingface.co/azampatti/Qwen3.8-Flash-Next-125B-A5B-INT4-AutoRound)
   (the top-5 expert cut, the shared-expert healing and the checkpoint), with its AutoRound int4 quantization by
   [Intel](https://huggingface.co/Intel/Qwen3.8-Flash-Next-W4A16-AutoRound) and its hybrid checkpoint and FP8 n-gram table by
   [Saren-Arterius](https://github.com/Saren-Arterius) ([`Saren/Qwen3.8-Flash-Next-ple-table-fp8`](https://huggingface.co/Saren/Qwen3.8-Flash-Next-ple-table-fp8)).
-- **Previous checkpoint** (before the Zig engine): [`Vontra/Qwen3.8-Flash-Next-MLX-4bit-MTP`](https://huggingface.co/Vontra/Qwen3.8-Flash-Next-MLX-4bit-MTP)
+- **Upstream's previous checkpoint** (before the Zig engine): [`Vontra/Qwen3.8-Flash-Next-MLX-4bit-MTP`](https://huggingface.co/Vontra/Qwen3.8-Flash-Next-MLX-4bit-MTP)
   by [Vontra](https://huggingface.co/Vontra).
 - **Image and video input:** adapted from MiaAI-Lab's single-Spark patches 0008 and 0009 and from TensorFold's vision code by Ash Hart and the
   TensorFold contributors. The helper uses Hugging Face [transformers](https://github.com/huggingface/transformers) (Apache 2.0) for the tower modules and the
@@ -706,6 +554,6 @@ covers this repository's scripts only.
 - **Grammar runtime:** [xgrammar](https://github.com/mlc-ai/xgrammar) by the MLC-AI team (Apache-2.0), shipped as `libtfgrammar.so` in TensorFold's release archive.
 - **[Zig](https://ziglang.org)** by the Zig Software Foundation and the Zig contributors; the image is based on NVIDIA's
   [PyTorch container](https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch).
-- **Benchmarks:** the performance numbers were measured with [sparkDash](https://github.com/MiaAI-Lab/sparkDash) by MiaAI-Lab.
+- **Benchmarks:** `tools/bench_streams.py` is the upstream recipe's; upstream's own performance numbers were measured with [sparkDash](https://github.com/MiaAI-Lab/sparkDash) by MiaAI-Lab.
 
 The full list is in [`CREDITS.md`](CREDITS.md).

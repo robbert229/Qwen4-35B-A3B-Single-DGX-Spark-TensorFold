@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: I want help using this model kit on my own hardware.
-    url: https://x.com/MiaAI_lab
+    url: https://github.com/robbert229/Qwen4-35B-A3B-Single-DGX-Spark-TensorFold/issues
     about: Ask questions about setting this up on a different box, or about how a particular piece of this kit works.

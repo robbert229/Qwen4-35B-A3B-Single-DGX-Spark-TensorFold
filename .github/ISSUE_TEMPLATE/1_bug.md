@@ -8,9 +8,11 @@ assignees: ""
 
 <!-- Thank you for using this model kit!
 
-     If you are looking for support, please check the README and scripts/config.sh first,
-     or reach out on X:
-      * https://x.com/MiaAI_lab
+     This kit serves Qwen4-35B-A3B only (a fork of MiaAI-Lab's Qwen3.8 Flash Next recipe).
+     For Qwen3.8 Flash Next, use the upstream repository:
+      * https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold
+
+     If you are looking for support, please check the README and scripts/config.sh first.
 
      If you have found a bug, then fill out the template below.
 -->
@@ -28,7 +30,7 @@ assignees: ""
 - Image: <!-- `docker images | grep tensorfold-qwen`, or the ghcr.io tag you pulled -->
 - TensorFold version: <!-- `docker exec qwen4-35b-a3b-tf tensorfold --version` -->
 - `start.sh` invocation: <!-- e.g. `./start.sh`, or `PARALLEL=2 ./start.sh --context 131072` -->
-- Changed settings: <!-- PARALLEL, CONTEXT, KV_DTYPE, PLE_ON_SSD, MTP_DRAFTS, MTP_CONFIDENCE, TENSORFOLD_PREFILL_ROWS, TENSORFOLD_MTP_COPY -->
+- Changed settings: <!-- PARALLEL, CONTEXT, KV_DTYPE, VISION, DRAFTS, any TF_FLASHNEXT_* switch (see README "Configuration") -->
 - Startup lines: <!-- `docker logs qwen4-35b-a3b-tf 2>&1 | grep -E "startup estimate|Flash Next on CUDA|serving"` -->
 
 ---
@@ -90,12 +92,12 @@ curl -s http://localhost:8888/v1/chat/completions \
 
       Common culprits worth checking before filing:
         * "startup memory budget cannot fit" -> another GPU workload is using memory, or
-          PARALLEL x CONTEXT x KV_DTYPE does not fit (README "KV pool and memory").
-        * start.sh warns "only N GiB memory available (the default needs ~103)" -> stop other GPU
+          PARALLEL x CONTEXT x KV_DTYPE does not fit (README "KV and memory").
+        * start.sh warns "only N GiB memory available; a 262144-token window needs ~66" -> stop other GPU
           containers first, or lower PARALLEL / CONTEXT.
         * `start.sh` refuses port 8888 -> something else listens there; set PORT.
-        * prepare.sh fails applying a patch -> TF_VERSION was changed; the patches are
-          made for v0.6.1.
+        * prepare.sh fails applying a patch -> TF_REF was changed; the patches are
+          made for TensorFold v1.2.7.
         * First start takes several minutes -> the CUDA kernels compile once (cached in
           ~/.cache/tensorfold-qwen38); that is expected, not a hang.
 -->

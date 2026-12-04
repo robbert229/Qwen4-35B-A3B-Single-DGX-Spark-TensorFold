@@ -8,9 +8,11 @@ assignees: ""
 
 <!-- Thank you for using this model kit!
 
-     If you are looking for support, please check the README and scripts/config.sh first,
-     or reach out on X:
-      * https://x.com/MiaAI_lab
+     This kit serves Qwen4-35B-A3B only (a fork of MiaAI-Lab's Qwen3.8 Flash Next recipe).
+     For Qwen3.8 Flash Next, use the upstream repository:
+      * https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold
+
+     If you are looking for support, please check the README and scripts/config.sh first.
 
      If you want to propose an improvement to something that already exists, fill
      out the template below. For something that does not exist at all, please use
@@ -33,8 +35,8 @@ assignees: ""
 
 <!--
      What should it do instead? If this touches TensorFold's code, it belongs in a
-     patch under patches/ (a unified diff against site-packages, applied with
-     patch -p0 by scripts/prepare.sh), and it must keep replies byte-identical.
+     patch under patches/ (a diff against TensorFold v1.2.7, applied with
+     git apply by scripts/prepare.sh), and it must keep replies byte-identical.
 -->
 
 ## Measured impact
@@ -43,9 +45,8 @@ assignees: ""
      This kit lives or dies on measured numbers, so please include them where you
      can. The README records results in this shape:
 
-       * prefill tok/s and TTFT at 8k-128k tokens, and decode tok/s at 1, 2 and 4
-         concurrent requests, measured with sparkDash
-         (https://github.com/MiaAI-Lab/sparkDash) or tools/bench.py
+       * prefill tok/s and TTFT at 4k-128k tokens, and decode tok/s at 1 to 5
+         concurrent requests, measured with tools/bench_streams.py on Qwen4-35B-A3B
        * the startup estimate from `docker logs qwen4-35b-a3b-tf | grep "startup estimate"`
        * needle retrieval (tools/needle.py) PASS/FAIL
 
