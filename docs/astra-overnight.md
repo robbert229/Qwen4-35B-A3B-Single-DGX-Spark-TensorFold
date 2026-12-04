@@ -1,3 +1,8 @@
+> **Historical note (this fork).** This file comes from the upstream
+> [Qwen3.8 Flash Next recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold) and describes work on Qwen3.8 Flash Next,
+> not Qwen4-35B-A3B, which is the only model this fork serves. Its measurements, images and paths are Flash Next's. It is kept for the engine and
+> patch history Qwen4-35B-A3B builds on.
+
 # Overnight measurements, 2026-09-30
 
 Image `tensorfold-qwen38:v0.5.0`, container `qwen38-flash-next-tf`, API `http://127.0.0.1:8888`. No git or `scripts/config.sh` change. The server ended on the starting default.

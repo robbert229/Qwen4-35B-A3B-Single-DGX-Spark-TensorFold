@@ -8,9 +8,11 @@ assignees: ""
 
 <!-- Thank you for using this model kit!
 
-     If you are looking for support, please check the README and scripts/config.sh first,
-     or reach out on X:
-      * https://x.com/MiaAI_lab
+     This kit serves Qwen4-35B-A3B only (a fork of MiaAI-Lab's Qwen3.8 Flash Next recipe).
+     For Qwen3.8 Flash Next, use the upstream repository:
+      * https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold
+
+     If you are looking for support, please check the README and scripts/config.sh first.
 
      If you want the kit to do something it currently doesn't, then fill out the
      template below.

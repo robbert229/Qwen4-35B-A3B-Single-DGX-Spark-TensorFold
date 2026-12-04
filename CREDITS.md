@@ -1,5 +1,10 @@
 # Credits
 
+This repository is a fork of Mia's AI Lab's
+[Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold), tweaked and
+optimized to serve Qwen4-35B-A3B only. Credits for Qwen3.8 Flash Next checkpoints, overlays and earlier engines below are kept because this fork's
+scripts, patches and engine come from that work; this fork does not serve those checkpoints.
+
 This repository is a thin layer of scripts. Almost everything that makes it work was built by others. Its own work is
 licensed under the MIT License ([`LICENSE`](LICENSE)). The image `scripts/prepare.sh` builds also carries TensorFold's
 license files from the pinned checkout.
@@ -14,18 +19,18 @@ license files from the pinned checkout.
   and its MTP head. Its license, the
   [Qwen Community License 1.0](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE), comes with the
   weights.
-- **NVIDIA** ([nvidia](https://huggingface.co/nvidia)): the checkpoint this recipe serves by default,
+- **NVIDIA** ([nvidia](https://huggingface.co/nvidia)): the checkpoint the upstream recipe serves by default (`CHECKPOINT=nvfp4`, not supported in this fork),
   [`nvidia/Qwen3.8-Flash-Next-FP4-Local`](https://huggingface.co/nvidia/Qwen3.8-Flash-Next-FP4-Local): Qwen3.8 Flash Next quantized with
   quantization-aware distillation (QAD) against the bf16 model as teacher, using NVIDIA Model Optimizer: NVFP4 routed experts with CSF-compressed
   scale factors, MXFP8 attention, DeltaNet and shared-expert linears, an NVFP4 n-gram table and quantized MTP and vision towers. On NVIDIA's own
   numbers it scores 91.5% on GPQA Diamond and 88.7% on ToolEvalBench against 92.2% and 89.4% for bf16 (its model card, not measured here). Used under the
   [NVIDIA Open Model Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/); the base model's
   Qwen Community License 1.0 applies as well.
-- **drowzeys** ([drowzeys](https://huggingface.co/drowzeys)): the Keys house-qsa abliteration overlay for the NVIDIA checkpoint,
+- **drowzeys** ([drowzeys](https://huggingface.co/drowzeys)): the Keys house-qsa abliteration overlay for the NVIDIA checkpoint (upstream's `ABLIT=1`, not supported in this fork),
   [`drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47`](https://huggingface.co/drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47): the requantized
   `self_attn.o_proj` weights of 12 layers that `ABLIT=1` grafts onto the checkpoint. Gated; its license is NVIDIA's and the Qwen license. Not part of this repository:
   `scripts/prepare.sh` downloads the sidecar when `ABLIT=1`. `scripts/ablit_view.py` is MiaAI-Lab's own and uses none of the overlay's scripts.
-- **azampatti** ([azampatti](https://huggingface.co/azampatti)): the optional INT4 checkpoint (`CHECKPOINT=int4`),
+- **azampatti** ([azampatti](https://huggingface.co/azampatti)): the INT4 checkpoint of upstream's earlier db281878 recipe (`CHECKPOINT=int4`, refused by this engine),
   [`azampatti/Qwen3.8-Flash-Next-125B-A5B-INT4-AutoRound`](https://huggingface.co/azampatti/Qwen3.8-Flash-Next-125B-A5B-INT4-AutoRound):
   azampatti authored its top-5 expert cut, the shared-expert healing, and the checkpoint. Under the license on
   its model card (the Qwen license).
@@ -35,7 +40,7 @@ license files from the pinned checkout.
   checkpoint is built from and its FP8 n-gram table,
   [`Saren/Qwen3.8-Flash-Next-ple-table-fp8`](https://huggingface.co/Saren/Qwen3.8-Flash-Next-ple-table-fp8) (in its
   `ple-table/`). The recipe uses their weights only, no code from their repositories.
-- **[Vontra](https://huggingface.co/Vontra)**: the checkpoint this recipe served before the Zig engine,
+- **[Vontra](https://huggingface.co/Vontra)**: the checkpoint the upstream recipe served before the Zig engine,
   [`Vontra/Qwen3.8-Flash-Next-MLX-4bit-MTP`](https://huggingface.co/Vontra/Qwen3.8-Flash-Next-MLX-4bit-MTP): the MLX
   4-bit conversion, the preserved native MTP draft head, validation and packaging.
 
@@ -188,9 +193,5 @@ This recipe no longer applies those patches (the serving path is the Zig engine)
 
 - **[NVIDIA DGX Spark](https://www.nvidia.com/en-us/products/workstations/dgx-spark/)** (GB10 Grace Blackwell,
   128 GB unified memory): every number in the README was measured on one.
-
-## README
-
-- Badges by [Shields.io](https://shields.io/).
 
 If you believe something here is missing or credited wrongly, please open an issue.

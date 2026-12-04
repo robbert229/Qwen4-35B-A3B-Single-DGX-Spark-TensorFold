@@ -1,3 +1,8 @@
+> **Historical note (this fork).** This file comes from the upstream
+> [Qwen3.8 Flash Next recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold) and describes work on Qwen3.8 Flash Next,
+> not Qwen4-35B-A3B, which is the only model this fork serves. Its measurements, images and paths are Flash Next's. It is kept for the engine and
+> patch history Qwen4-35B-A3B builds on.
+
 # Expert Panel Agreement & Optimization Plan: Qwen3.8-Flash-Next on Single DGX Spark (GB10)
 
 **Date**: 2026-11-29  

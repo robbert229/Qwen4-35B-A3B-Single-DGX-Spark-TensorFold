@@ -1,10 +1,18 @@
 # Changelog
 
-Newest first. This recipe serves one DGX Spark. The image is `tensorfold-qwen4-a3b:v1.2.7-93a2e93` for Qwen4-35B-A3B (the default) and
-`tensorfold-qwen38:v1.2.7-93a2e93` for Qwen3.8 Flash Next (`CHECKPOINT=nvfp4`), both built by `scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`)
-plus `patches/` (0001 to 0016), each for its model's geometry.
+Newest first. This fork serves one model, Qwen4-35B-A3B (`Qwen/Qwen4-35B-A3B-FP8`), on one DGX Spark. The image is `tensorfold-qwen4-a3b:v1.2.7-93a2e93`,
+built by `scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`) plus `patches/` (0001 to 0016) for Qwen4-35B-A3B's geometry.
+
+It is a fork of Mia's AI Lab's [Qwen3.8 Flash Next recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold). Entries dated
+before 2026-12-03 are that recipe's history and describe Qwen3.8 Flash Next, not this fork's model; they are kept for the engine and patch history
+Qwen4-35B-A3B builds on.
 
 ## Unreleased
+
+**2026-12-03: documentation: this fork serves Qwen4-35B-A3B only.**
+The README, CREDITS, NOTICE, `docs/` and the GitHub templates now describe Qwen4-35B-A3B alone. Qwen3.8 Flash Next's performance tables, checks, memory
+figures and the ABLIT overlay section are gone from the README, with links to the upstream recipe instead. `CHECKPOINT=nvfp4` and `ABLIT=1` are still in
+the scripts, but are listed as not supported in this fork. No script or patch changed.
 
 **2026-12-03: Qwen4-35B-A3B (`Qwen/Qwen4-35B-A3B-FP8`) is the default model; patches 0014 to 0016.**
 Qwen4-35B-A3B is Qwen3.8 Flash Next's architecture at a smaller geometry (hidden 2,048, 40 layers, 16 query heads, 256 experts top-8, MoE width 512,
