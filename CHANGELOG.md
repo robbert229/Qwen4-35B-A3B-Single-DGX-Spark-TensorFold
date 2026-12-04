@@ -2,9 +2,20 @@
 
 Newest first. This recipe serves one DGX Spark. The image is `tensorfold-qwen4-a3b:v1.2.7-93a2e93` for Qwen4-35B-A3B (the default) and
 `tensorfold-qwen38:v1.2.7-93a2e93` for Qwen3.8 Flash Next (`CHECKPOINT=nvfp4`), both built by `scripts/prepare.sh` from TensorFold v1.2.7 (`93a2e93e`)
-plus `patches/` (0001 to 0016), each for its model's geometry.
+plus `patches/` (0001 to 0017), each for its model's geometry.
 
 ## Unreleased
+
+**2026-12-04: patch 0017: Qwen4-35B-A3B's bf16 dense projections in MXFP8 (`TF_FLASHNEXT_DENSE_MXFP8`, default `1` for Qwen4, `0` for Flash Next).**
+A one-stream decode profile of Qwen4-35B-A3B-FP8 (nsys, 29.4 ms a token without drafts, 1,115 kernels, launch gaps ~0.3 us) put 85% of the time in
+projections already running at 205-240 GB/s: unlike NVIDIA's Flash Next checkpoint (MXFP8 projections), Qwen's FP8 release keeps every dense projection and the
+`lm_head` in bf16, so one stream reads about as many bytes a token as Flash Next. Patch 0017 re-quantizes them at load (E4M3, one UE8M0 scale per 32 inputs,
+no code saturated) and packs them as MXFP8 checkpoints' projections, so the existing MXFP8 kernels read them. Same Spark, `start.sh` defaults, `tools/bench.py`: decode
+60.9 to 76.4 tok/s code (+25%) and 56.2 to 72.0 sampled chat (+28%); the A/B harness (256 tokens, greedy): 33.4 to 43.2 tok/s without drafts and 54.5 to 67.6 with
+MTP drafts; with the `lm_head` too (`all`) 47.8 and 65.1. Prefill about 4% slower (3,824-4,118 to 3,670-3,926 tok/s, 6k to 100k tokens; `PROMPT_MX128` on or off
+the same), the model 1.7 GiB smaller, load time the same. Not the checkpoint's bits: GSM8K (300, greedy) 292 against 294, `exact.py` PASS, `toolcheck.py` 3/3,
+a 199,741-token needle found. Tried and dropped (no change, bits identical): 2 or 1 warps a block and a 4-deep pipeline in the FP8 expert decode kernel,
+`TF_FLASHNEXT_DECODE_GRAPH=1`, `TF_FLASHNEXT_CONFIDENCE` -0.3 / -0.5 / -0.6.
 
 **2026-12-03: Qwen4-35B-A3B (`Qwen/Qwen4-35B-A3B-FP8`) is the default model; patches 0014 to 0016.**
 Qwen4-35B-A3B is Qwen3.8 Flash Next's architecture at a smaller geometry (hidden 2,048, 40 layers, 16 query heads, 256 experts top-8, MoE width 512,

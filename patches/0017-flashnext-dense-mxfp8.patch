@@ -1,0 +1,119 @@
+diff --git a/zig/src/families/flashnext/cuda_projection.zig b/zig/src/families/flashnext/cuda_projection.zig
+index c0b96adb3..16c71293a 100644
+--- a/zig/src/families/flashnext/cuda_projection.zig
++++ b/zig/src/families/flashnext/cuda_projection.zig
+@@ -25,12 +25,79 @@ pub const Projection = struct {
+ 
+ /// Repack the checkpoint's BF16 bits without rounding or widening the resident weight.
+ pub fn dense(gpa: std.mem.Allocator, driver: *const cuda.Driver, t: core.safetensors.Tensor) !Projection {
++    return denseAs(gpa, driver, t, .body);
++}
++
++/// Which BF16 projections TF_FLASHNEXT_DENSE_MXFP8 re-quantizes at load: 0 (default) none, 1 every dense projection but the
++/// lm_head, all every one. Re-quantized weights are E4M3 with one UE8M0 scale per 32 inputs (what NVIDIA's Flash Next
++/// checkpoint ships), read by the MXFP8 qmmf kernels at a little over half the bytes; the numerics change.
++pub const Role = enum { body, head };
++
++pub fn requantize(role: Role) !bool {
++    const v = std.mem.span(std.c.getenv("TF_FLASHNEXT_DENSE_MXFP8") orelse return false);
++    if (std.mem.eql(u8, v, "0")) return false;
++    if (std.mem.eql(u8, v, "1")) return role == .body;
++    if (std.mem.eql(u8, v, "all")) return true;
++    return error.BadDenseMxfp8;
++}
++
++/// One 32-input group of BF16 bits as E4M3 codes and the UE8M0 scale byte 2^(s-127) they share: the smallest power of two
++/// that brings the group's largest magnitude to 448 or below, so no code saturates; a zero group keeps scale one.
++pub fn quantGroup(bits: []const u16, codes: []u8) u8 {
++    var amax: f32 = 0;
++    for (bits) |b| amax = @max(amax, @abs(@as(f32, @bitCast(@as(u32, b) << 16))));
++    if (amax == 0 or !std.math.isFinite(amax)) {
++        for (codes, bits) |*c, b| c.* = core.exlr8.codec.e4m3FromF32(@bitCast(@as(u32, b) << 16));
++        return 127;
++    }
++    const f = std.math.frexp(amax / 448.0);
++    const e: i32 = std.math.clamp(if (f.significand > 0.5) f.exponent else f.exponent - 1, -127, 127);
++    const inv = std.math.ldexp(@as(f32, 1), -e);
++    for (codes, bits) |*c, b| c.* = core.exlr8.codec.e4m3FromF32(@as(f32, @bitCast(@as(u32, b) << 16)) * inv);
++    return @intCast(e + 127);
++}
++
++fn mxRows(bytes: []const u8, codes: []u8, scales: []u8, k: usize, from: usize, to: usize) void {
++    var bits: [32]u16 = undefined;
++    for (from..to) |row| for (0..k / 32) |g| {
++        const at = row * k + g * 32;
++        for (&bits, 0..) |*v, i| v.* = std.mem.readInt(u16, bytes[(at + i) * 2 ..][0..2], .little);
++        scales[row * (k / 32) + g] = quantGroup(&bits, codes[at..][0..32]);
++    };
++}
++
++/// A BF16 [n, k] projection re-quantized to MXFP8 on the host (rows split across threads), then packed as `mxfp8` packs one.
++fn denseMx(gpa: std.mem.Allocator, driver: *const cuda.Driver, t: core.safetensors.Tensor) !Projection {
++    const n = t.dim(0);
++    const k = t.dim(1);
++    const codes = try gpa.alloc(u8, n * k);
++    defer gpa.free(codes);
++    const scales = try gpa.alloc(u8, n * k / 32);
++    defer gpa.free(scales);
++    const workers = @min(16, @max(1, std.Thread.getCpuCount() catch 1));
++    var threads: [16]?std.Thread = @splat(null);
++    const step = (n + workers - 1) / workers;
++    for (0..workers) |w| {
++        const from = @min(n, w * step);
++        const to = @min(n, from + step);
++        if (from == to) continue;
++        threads[w] = std.Thread.spawn(.{}, mxRows, .{ t.bytes, codes, scales, k, from, to }) catch blk: {
++            mxRows(t.bytes, codes, scales, k, from, to);
++            break :blk null;
++        };
++    }
++    for (threads) |th| if (th) |h| h.join();
++    return mxfp8(gpa, driver, .{ .dtype = .f8_e4m3, .rank = 2, .shape = .{ n, k, 1, 1, 1 }, .bytes = codes }, .{ .dtype = .u8, .rank = 2, .shape = .{ n, k / 32, 1, 1, 1 }, .bytes = scales });
++}
++
++pub fn denseAs(gpa: std.mem.Allocator, driver: *const cuda.Driver, t: core.safetensors.Tensor, role: Role) !Projection {
+     if (t.rank != 2 or t.dtype != .bf16 or t.dim(0) == 0 or t.dim(1) == 0 or t.dim(1) % 64 != 0)
+         return error.UnexpectedTensor;
+     const n = t.dim(0);
+     const k = t.dim(1);
+     const count = try std.math.mul(usize, n, k);
+     if (t.bytes.len != try std.math.mul(usize, count, 2)) return error.UnexpectedTensor;
++    if (try requantize(role)) return denseMx(gpa, driver, t);
+     const input = try gpa.alloc(u16, count);
+     defer gpa.free(input);
+     for (input, 0..) |*v, i| v.* = std.mem.readInt(u16, t.bytes[i * 2 ..][0..2], .little);
+@@ -69,3 +136,21 @@ pub fn mxfp8(gpa: std.mem.Allocator, driver: *const cuda.Driver, w: core.safeten
+     p.native = cuda.mxfp8.weight(p.w.ptr, p.s.ptr, n, k);
+     return p;
+ }
++
++test "MXFP8 groups: no code saturates, a power-of-two group round-trips exactly, zero keeps scale one" {
++    var bits: [32]u16 = undefined;
++    var codes: [32]u8 = undefined;
++    for (&bits, 0..) |*b, i| b.* = @truncate(@as(u32, @bitCast(@as(f32, @floatFromInt(i)) - 15.5)) >> 16);
++    const s = quantGroup(&bits, &codes);
++    const scale = std.math.ldexp(@as(f32, 1), @as(i32, s) - 127);
++    for (codes, bits) |c, b| {
++        const x: f32 = @bitCast(@as(u32, b) << 16);
++        const y = core.exlr8.codec.e4m3Value(c) * scale;
++        try std.testing.expect(c & 0x7f != 0x7f and @abs(y - x) <= @abs(x) / 16 + 0x1p-20);
++    }
++    for (&bits, 0..) |*b, i| b.* = @truncate(@as(u32, @bitCast(std.math.ldexp(@as(f32, 1), @as(i32, @intCast(i % 8)) - 30))) >> 16);
++    const p = quantGroup(&bits, &codes);
++    for (codes, bits) |c, b| try std.testing.expectEqual(@as(f32, @bitCast(@as(u32, b) << 16)), core.exlr8.codec.e4m3Value(c) * std.math.ldexp(@as(f32, 1), @as(i32, p) - 127));
++    @memset(&bits, 0);
++    try std.testing.expectEqual(@as(u8, 127), quantGroup(&bits, &codes));
++}
+diff --git a/zig/src/families/flashnext/cuda_prompt.zig b/zig/src/families/flashnext/cuda_prompt.zig
+index 8950b67f7..d5f883a9a 100644
+--- a/zig/src/families/flashnext/cuda_prompt.zig
++++ b/zig/src/families/flashnext/cuda_prompt.zig
+@@ -182,7 +182,7 @@ pub const Engine = struct {
+         const head_tensor = try e.store.tensor("language_model.lm_head.weight");
+         if (head_tensor.dtype == .bf16) {
+             if (!head_tensor.is(.bf16, &.{ vocab, dims })) return error.UnexpectedTensor;
+-            e.head_q = try @import("cuda_projection.zig").dense(gpa, driver, if (try @import("cuda_head.zig").enabled()) try @import("cuda_head.zig").shard(head_tensor, world, rank) else head_tensor);
++            e.head_q = try @import("cuda_projection.zig").denseAs(gpa, driver, if (try @import("cuda_head.zig").enabled()) try @import("cuda_head.zig").shard(head_tensor, world, rank) else head_tensor, .head);
+         } else {
+             if (try @import("cuda_head.zig").enabled()) return error.BadHeadSharding;
+             var buf: [80]u8 = undefined;

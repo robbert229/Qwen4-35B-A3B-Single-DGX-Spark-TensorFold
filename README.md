@@ -63,6 +63,15 @@ code 53.2 and 204.7, prefill 2,390 / 2,524 / 2,564 tok/s at 3,209 / 12,649 / 50,
 and prose about as fast at one stream (59.4 against 60.6) and 5% faster at five: one stream's decode is bound by the per-layer launches and the draft
 rounds more than by the experts' bytes, and the decode kernels were tuned on Flash Next's widths. A 199,741-token prompt prefills in 60.0 s (Flash Next: 95.7 s). Not measured with sparkDash.
 
+**Patch 0017 (`TF_FLASHNEXT_DENSE_MXFP8=1`, the default for this model since 2026-12-04).** The tables above are bf16 projections, as the checkpoint ships them.
+A one-stream profile (nsys, `"draft": false`, 29.4 ms a token) put 85% of decode in projections already at 205-240 GB/s, the GB10's practical bandwidth:
+the DeltaNet in-projection 6.5 ms, the `lm_head` 4.2 ms, the FP8 experts 6.0 ms, the out-projection 3.3 ms, the hyper-connections 3.9 ms, attention qkv 1.7 ms.
+So the lever is bytes, not kernels (more warps or a deeper pipeline in the FP8 expert kernel, the decode graph, the draft depth and stop rule were each
+measured and changed nothing). Re-quantizing the bf16 projections to MXFP8 at load, `tools/bench.py` against `start.sh` defaults on the same Spark:
+decode 76.4 tok/s code and 72.0 sampled chat at one stream (60.9 and 56.2 in bf16, +25% and +28%), prefill 3,670 to 3,926 tok/s from 6k to 100k tokens
+(3,824 to 4,118 in bf16, about 4% slower), the 199,741-token needle found in 62.2 s (59.9 s). GSM8K (first 300 of the test set, greedy, thinking off)
+292/300 against 294/300 in bf16, `exact.py` PASS, `toolcheck.py` 3/3. `TF_FLASHNEXT_DENSE_MXFP8=0` serves the bf16 weights as they are.
+
 ### Qwen3.8 Flash Next (`CHECKPOINT=nvfp4`)
 
 > **The sparkDash tables below are the v1.1.4 build's** (TensorFold v1.1.4 with its patches `0001` to `0017`, 2026-10-27). The recipe now builds
@@ -510,6 +519,7 @@ Every setting lives in [`scripts/config.sh`](scripts/config.sh). Override it fro
 | `TF_FLASHNEXT_WARM_ASYNC` | `1` | patch 0012: the n-gram file hints of the next prompt chunk run on a helper thread joined before the pass returns (+6% prefill at 16k tokens on fresh prompts). Same bits; `0` restores the synchronous hints |
 | `TF_FLASHNEXT_TABLE_WARM` | `1` | the n-gram table (26.8 GiB for Flash Next, 19.1 GiB for Qwen4-35B-A3B) is read into the page cache after load (about 40 s in the background, reclaimable): text the server has not seen reads RAM, not the NVMe (+4% decode at one stream and +2% prefill on fresh text). Same bits; `0` leaves it to the page cache's own pace |
 | `TF_FLASHNEXT_CHUNK_SOLO` | unset | rows of a prompt pass while no other stream decodes; `8192` is +4.5% prefill at 16k tokens and exact, but takes 2.6 GiB of the 4.4 GiB prompt cache and makes a request that arrives during a lone prefill wait up to one 8,192-row pass |
+| `TF_FLASHNEXT_DENSE_MXFP8` | `1` (Qwen4), `0` (Flash Next) | patch 0017: bf16 dense projections re-quantized at load to MXFP8 (E4M3, a UE8M0 scale per 32 inputs). On Qwen4-35B-A3B-FP8 one stream decodes 76.4 tok/s code and 72.0 sampled chat (60.9 and 56.2 in bf16), prefill about 4% slower, model 1.7 GiB smaller; GSM8K 292/300 (294 in bf16), `exact.py`, `toolcheck.py` 3/3 and the 200k needle pass. Changes the numbers: `0` serves the checkpoint's bf16 weights as they are; `all` also re-quantizes the `lm_head` (faster without drafts, slower with them) |
 | `TF_FLASHNEXT_MOE_B16` | `0` | patch 0013: `1` stores the MoE slots (each expert's output row) in bf16 in passes of 256 rows or more and rounds them to bf16 when smaller passes read them: about +4% prefill (+3.7% at 16k, +4.3% at 64k tokens). Changes the numbers, so replies differ in wording from the exact path |
 | `TF_FLASHNEXT_WARM_AHEAD` | `1` | the next prompt chunk's n-gram rows are hinted to the page cache during the current one (upstream opt-in) |
 | `TF_FLASHNEXT_SAMPLED_HEADS` / `TF_FLASHNEXT_KEEP_LATE` / `TF_FLASHNEXT_SHARED_SIDE` / `TF_FLASHNEXT_GDN_LANES` | `1` | v1.2.7's defaults, listed so a `.env` can turn them off: sampled requests in the batched draft pass, pending DeltaNet rows instead of a replay, the shared expert on a side stream, a shared round's DeltaNet steps in one launch (the v1.1.4 build's patches 0007, 0012 and 0016) |
@@ -519,7 +529,7 @@ Every setting lives in [`scripts/config.sh`](scripts/config.sh). Override it fro
 | `ABLIT` | `0` | `1` serves the checkpoint with drowzeys's Keys house-qsa abliteration overlay ([above](#ablit-opt-in)); gated, needs `HF_TOKEN`. Only with `CHECKPOINT=nvfp4` at the pinned revision |
 
 `TF_FLASHNEXT_PROMPT_EXPERT_TILE`, `TF_FLASHNEXT_PROMPT_MX128` and `TF_FLASHNEXT_PROMPT_FP4_TC` act on NVFP4 and MXFP8 weights only: on Qwen4-35B-A3B-FP8 (FP8 experts,
-bf16 projections) they change nothing. The other switches work on both.
+bf16 projections) the first and last change nothing, and `PROMPT_MX128` acts only with `TF_FLASHNEXT_DENSE_MXFP8` on (measured neutral there: prefill within 0.5% with it off). The other switches work on both.
 
 KV is fp8 (or bf16). The NVIDIA checkpoint's NVFP4 n-gram table (26.8 GiB; Qwen4-35B-A3B's FP8 table is 19.1 GiB) is read from disk by the host
 (`TF_FLASHNEXT_GATHER_READ=pread` by default, with read-ahead of the next prompt chunk; `TF_FLASHNEXT_WARM_AHEAD=0` turns that off).
@@ -575,7 +585,7 @@ the model was still thinking.
 ## What the patches are
 
 `patches/*.patch` are this recipe's changes to TensorFold v1.2.7 (commit `93a2e93e`), applied with `git apply` in the checkout root by `scripts/prepare.sh`.
-`0001` to `0013` were made for Qwen3.8 Flash Next; `0014` to `0016` add Qwen4-35B-A3B. Every image carries all sixteen; the geometry is a build setting.
+`0001` to `0013` were made for Qwen3.8 Flash Next; `0014` to `0017` add Qwen4-35B-A3B. Every image carries all seventeen; the geometry is a build setting.
 Drafted replies are still checked: a drafted reply matches `"draft": false`.
 
 | Patch | What it does |
@@ -595,6 +605,7 @@ Drafted replies are still checked: a drafted reply matches `"draft": false`.
 | `0014` | `qwen4_moe` (and its `_text` and `_vision` parts) is read as `qwen4_exp`, Qwen3.8 Flash Next's model type, wherever the server, the hub client and the families pick a model family (backported from TensorFold `main`, `54c7d03a`) |
 | `0015` | the Flash Next CUDA engine built for a second geometry: `TF_FLASHNEXT_GEOMETRY=qwen4-35b-a3b` at build time compiles the kernels with `-DTF_FN_A3B` (`flashnext_geometry.cuh`: 32 DeltaNet value heads, hidden 2,048, the hyper-connection mixer's widths) and the host with `flashnext_a3b` (`cuda_prompt_wt.zig`: 40 layers, 16 query heads, 256 experts top-8, MoE width 512, a 1,048,576 window). The literal top-k, slot counts, head counts and `dims == 2560` gates become those constants; Triton glue captured at Flash Next widths is refused for that build (the engine's own glue runs). Unset, or `qwen3.8-flash-next`, builds the same engine as before |
 | `0016` | block-128 FP8 checkpoints (`quant_method: "fp8"`, `weight_block_size: [128, 128]`, Qwen's own FP8 releases): the config check accepts them for the built geometry, and the FP8 expert loader takes fp32 `weight_scale_inv` (it took bf16), with the memory estimate counting them. Tests: an fp32-scale expert set (a scale bf16 cannot hold, an infinite scale refused) and Qwen4-35B-A3B-FP8's own `config.json` |
+| `0017` | dense projections given in bf16 re-quantized at load to MXFP8 (E4M3 codes, one UE8M0 scale per 32 inputs: the smallest power of two that keeps the group's largest value at or under 448, so no code saturates; 16 host threads), then packed as the MXFP8 checkpoints' projections are, so the tuned MXFP8 kernels read them at a little over half the bytes. `TF_FLASHNEXT_DENSE_MXFP8`: `0` off, `1` every dense projection but the `lm_head`, `all` the `lm_head` too. On Qwen4-35B-A3B-FP8 (every projection bf16) one stream decodes +25-29%. Changes the numbers: the recipe turns `1` on for Qwen4-35B-A3B only. Test: group quantization (no saturation, powers of two exact, a zero group keeps scale one) |
 
 The v1.1.4 build carried seventeen patches. v1.2.7 has most of the rest itself, and the recipe sets its switches for them in `scripts/config.sh`:
 

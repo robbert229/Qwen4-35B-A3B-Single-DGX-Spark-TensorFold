@@ -166,6 +166,15 @@ export TF_FLASHNEXT_PROMPT_EXPERT_TILE="${TF_FLASHNEXT_PROMPT_EXPERT_TILE:-2}"
 # +7-9% prefill; calls of 128 rows or fewer take its 64 x 64 form, same bits, so short prompts are not slower). Unlike the switches above it changes a prompt's numbers (within the exact kernels' rounding bound; each row's bits
 # do not depend on its chunk, so replies stay independent of drafting and batching); 0 keeps the exact kernels.
 export TF_FLASHNEXT_PROMPT_MX128="${TF_FLASHNEXT_PROMPT_MX128:-1024}"
+# Patch 0017: Qwen4-35B-A3B-FP8 keeps every dense projection (DeltaNet in/out, attention qkv/o, hyper-connections, shared experts, MTP head)
+# in bf16, and one stream's decode reads those bytes every token. DENSE_MXFP8=1 re-quantizes them at load to the MXFP8 format NVIDIA's Flash
+# Next checkpoint ships (E4M3, one UE8M0 scale per 32 inputs), which the tuned MXFP8 kernels read at a little over half the bytes: decode
+# +29% plain and +24% with MTP drafts at one stream, GSM8K 292/300 against 294/300 (noise). It changes the numbers (not the checkpoint's bits),
+# so 0 serves the bf16 weights as they are; all also re-quantizes the lm_head (faster without drafts, slower with them). Qwen4 only: on
+# CHECKPOINT=nvfp4 the default is 0 (its few bf16 tensors stay as NVIDIA calibrated them).
+if [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then _dense_mx=1; else _dense_mx=0; fi
+export TF_FLASHNEXT_DENSE_MXFP8="${TF_FLASHNEXT_DENSE_MXFP8:-$_dense_mx}"
+[[ "$TF_FLASHNEXT_DENSE_MXFP8" =~ ^(0|1|all)$ ]] || { echo "TF_FLASHNEXT_DENSE_MXFP8 is 0, 1 or all, not $TF_FLASHNEXT_DENSE_MXFP8" >&2; exit 1; }
 # Patches 0006, 0007 and 0009: the same bits as the kernels they replace (tools/exact.py hashes unchanged), 0 restores the old path.
 # HC_UPMIX: the hyper-connection up-projection mixes its own rows in its epilogue, so the [M, 10240] up rows never reach memory
 # (0006; the MXFP8 shared expert's down also writes its slot directly). HEAD_TWOSTAGE: the verify pass's lm_head in two exact
