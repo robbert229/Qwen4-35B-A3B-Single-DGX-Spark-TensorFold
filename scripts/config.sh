@@ -50,26 +50,50 @@ case "$CHECKPOINT" in
 esac
 MODEL_REVISION="${MODEL_REVISION:-}"
 
-# ABLIT=1 serves NVIDIA's FP4-Local with drowzeys's Keys "house-qsa" abliteration overlay grafted in: the 12 QSA layers' self_attn.o_proj
-# (L3, 7, ... 47; MXFP8 g32, requantized after a rank-1 refusal-direction projection) come from the overlay's ~190 MB sidecar. GDN out_proj,
-# every expert, the MTP head, the n-gram table, vision and the chat template stay NVIDIA's. The overlay is gated, free, with automatic approval after you accept
-# its Responsible Use Agreement at https://huggingface.co/drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47 while logged in;
-# export HF_TOKEN or `hf auth login` with that account. It only fits the nvfp4 checkpoint at the revision it was made from. The model has had safety
-# refusals removed. Its author's own checks (refusal32 32/32) ran on the vLLM/TensorFold recipe, not on this build: validate it here (tools/exact.py,
-# tools/needle.py) before relying on it.
+# ABLIT=1 serves an abliterated model: a sidecar of replacement tensors grafted onto the stock snapshot (the snapshot is linked, never
+# changed; the index of the folder served points the sidecar's names at it). Off by default. Which one depends on CHECKPOINT:
+#   fp8 (this fork's): OBLITERATUS/Qwen4-35B-A3B-OBLITERATED (Apache-2.0, not gated), Qwen4-35B-A3B with refusals removed by editing the
+#     weights that write the residual stream, released as a whole bf16 checkpoint (~105 GiB, fused experts, no MTP head). The engine does
+#     not serve that layout, so prepare.sh builds a sidecar once, in the image (scripts/oblit_sidecar.py, ~4 minutes on a Spark): every
+#     OBLITERATED tensor is rebuilt in the FP8 release's format (experts re-quantized with Qwen's own recipe, which reproduces its FP8
+#     bit for bit) and the ones that differ from the stock snapshot are kept, 12,357 tensors in 7.6 GiB: routed experts' down_proj in
+#     layers 12-35, shared experts' down_proj in 6-39, 25 of 30 GDN out_proj, 9 of 10 attention o_proj, and the lm_head. Embeddings, the
+#     n-gram table, vision and the chat template stay Qwen's, and so does the MTP head (OBLITERATED has none). The download is only needed
+#     to build the sidecar. It only fits Qwen/Qwen4-35B-A3B-FP8 at the pinned revision. ABLIT_SIDECAR_SHA256 is the sidecar's SHA-256 from
+#     the pinned revisions (the build is deterministic); empty skips that check.
+#   nvfp4 (upstream's, unsupported here): drowzeys's Keys "house-qsa" overlay on NVIDIA's FP4-Local, the 12 QSA layers' self_attn.o_proj
+#     (L3, 7, ... 47; MXFP8 g32) from its ~190 MB sidecar. Gated (accept its terms at
+#     https://huggingface.co/drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47; export HF_TOKEN or `hf auth login`).
+# Either model has had safety refusals removed, and neither author's own checks ran on this build: validate it here (tools/refusals.py,
+# tools/needle.py, tools/toolcheck.py, your own prompts) before relying on it. tools/exact.py still applies (drafted and plain replies agree).
 ABLIT="${ABLIT:-0}"
 [[ "$ABLIT" =~ ^[01]$ ]] || { echo "ABLIT must be 0 or 1, not $ABLIT" >&2; exit 1; }
-ABLIT_ID=drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47
-ABLIT_REVISION="${ABLIT_REVISION:-c44f5b92ee3d307b82aab1c55f4cc4ae1d440344}"
-ABLIT_SIDECAR=fp4-local/house-qsa-oproj-mxfp8-L3-47.safetensors
-ABLIT_STOCK_REVISION=b9ce18a6887e18c089fdea8509a33e63429a3300     # the nvidia/Qwen3.8-Flash-Next-FP4-Local snapshot the sidecar was made from
+case "$CHECKPOINT" in
+  fp8)
+    ABLIT_ID=OBLITERATUS/Qwen4-35B-A3B-OBLITERATED
+    ABLIT_PIN=f0e908ccd78b6138c1282bf95c45c3750c72a148
+    ABLIT_REVISION="${ABLIT_REVISION:-$ABLIT_PIN}"
+    ABLIT_STOCK_REVISION=4d35041fcd017a5608bd83bb65388757919d029c   # the Qwen/Qwen4-35B-A3B-FP8 snapshot the sidecar is built against
+    ABLIT_GIB=105                                                    # its safetensors, the download the sidecar is built from
+    _sha=b8d7c60214af8978f0b6a209536ba7ea3fc1dfa9cb50085c58a0a2ca5cc21b5c
+    [[ "$ABLIT_REVISION" == "$ABLIT_PIN" ]] || _sha=
+    ABLIT_SIDECAR_SHA256="${ABLIT_SIDECAR_SHA256-$_sha}"; unset _sha
+    _ablit_label="OBLITERATUS OBLITERATED" ;;
+  *)
+    ABLIT_ID=drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47
+    ABLIT_REVISION="${ABLIT_REVISION:-c44f5b92ee3d307b82aab1c55f4cc4ae1d440344}"
+    ABLIT_SIDECAR=fp4-local/house-qsa-oproj-mxfp8-L3-47.safetensors
+    ABLIT_STOCK_REVISION=b9ce18a6887e18c089fdea8509a33e63429a3300     # the nvidia/Qwen3.8-Flash-Next-FP4-Local snapshot the sidecar was made from
+    _ablit_label="Keys house-qsa ablit" ;;
+esac
 if [[ "$ABLIT" == 1 ]]; then
-  if [[ "$CHECKPOINT" != nvfp4 || "$_pin" != 1 || "$MODEL_REVISION" != "$ABLIT_STOCK_REVISION" ]]; then
-    echo "ABLIT=1 grafts onto nvidia/Qwen3.8-Flash-Next-FP4-Local @ ${ABLIT_STOCK_REVISION:0:8} (CHECKPOINT=nvfp4, no MODEL_ID or MODEL_REVISION of your own)" >&2
+  if [[ "$CHECKPOINT" == int4 || "$_pin" != 1 || "$MODEL_REVISION" != "$ABLIT_STOCK_REVISION" ]]; then
+    echo "ABLIT=1 grafts onto the CHECKPOINT=fp8 (or nvfp4) preset at its pinned revision (${ABLIT_STOCK_REVISION:0:8}), with no MODEL_ID or MODEL_REVISION of your own" >&2
     exit 1
   fi
-  QUANT_LABEL+=" + Keys house-qsa ablit"
+  QUANT_LABEL+=" + $_ablit_label"
 fi
+unset _ablit_label
 unset _pin
 
 # The engine: TensorFold's Zig engine (tensorfold-native), built from TF_REPO at TF_REF (the v1.2.7 release) with patches/*.patch
@@ -310,15 +334,21 @@ snapshot_rev() {
   else cat "$(model_cache_dir)/refs/main" 2>/dev/null; fi
 }
 
-# The folder under HF_CACHE that holds the checkpoint the engine reads: the snapshot, with ABLIT=1 the view scripts/ablit_view.py builds
-# (the snapshot's files linked, plus the overlay's sidecar), and for Qwen4 the view scripts/compat_view.py builds (the snapshot's files
-# linked, with the Hugging Face tokenizer and chat template of its tokenizer-compat/ folder at the top, where the engine reads them).
-# It stays under HF_CACHE because that is all the container mounts.
+# The folder under HF_CACHE that holds the checkpoint the engine reads: the snapshot, and for Qwen4 the view scripts/compat_view.py builds
+# (the snapshot's files linked, with the Hugging Face tokenizer and chat template of its tokenizer-compat/ folder at the top, where the
+# engine reads them). ABLIT=1 serves a view with the sidecar grafted in: for Qwen4 compat_view.py's with oblit_sidecar.py's sidecar,
+# for nvfp4 scripts/ablit_view.py's with the overlay's. It stays under HF_CACHE because that is all the container mounts.
 ABLIT_VIEW_SUB="tensorfold-qwen38/ablit-${MODEL_REVISION:0:8}-${ABLIT_REVISION:0:8}"
 ablit_cache_dir() { echo "$HF_CACHE/hub/models--${ABLIT_ID//\//--}"; }
 compat_view_sub() { echo "tensorfold-qwen4/compat-${MODEL_ID//\//--}-$(snapshot_rev | cut -c1-12)"; }
+# Qwen4 ABLIT=1: the sidecar oblit_sidecar.py builds (named to sort before the stock model-*.safetensors) and the view that grafts it
+ablit_sidecar_sub() { echo "tensorfold-qwen4/sidecars/ablit-obliteratus-${MODEL_REVISION:0:8}-${ABLIT_REVISION:0:8}.safetensors"; }
+ablit_view_sub() {
+  if [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then echo "tensorfold-qwen4/ablit-${MODEL_ID//\//--}-${MODEL_REVISION:0:12}-${ABLIT_REVISION:0:8}"
+  else echo "$ABLIT_VIEW_SUB"; fi
+}
 model_sub() {
-  if [[ "$ABLIT" == 1 ]]; then echo "$ABLIT_VIEW_SUB"
+  if [[ "$ABLIT" == 1 ]]; then ablit_view_sub
   elif [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then compat_view_sub
   else echo "hub/models--${MODEL_ID//\//--}/snapshots/$(snapshot_rev)"; fi
 }
@@ -329,7 +359,7 @@ prepared_state() {
   hash=$(image_hash)
   label=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || echo missing)
   rev=$(snapshot_rev)
-  [[ "$ABLIT" != 1 ]] || extra=" ablit=$ABLIT_ID@$ABLIT_REVISION"
   [[ "$GEOMETRY" != qwen4-35b-a3b ]] || extra=" view=$(compat_view_sub)"
+  [[ "$ABLIT" != 1 ]] || extra+=" ablit=$ABLIT_ID@$ABLIT_REVISION view=$(ablit_view_sub)"
   echo "model=$MODEL_ID@$rev image=$label patches=$hash$extra"
 }

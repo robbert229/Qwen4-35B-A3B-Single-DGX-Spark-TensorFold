@@ -163,13 +163,65 @@ Check which checkpoint is running with `docker inspect -f '{{.Config.Cmd}}' qwen
 prints what a start would do (the model, the memory it needs and the docker command) without stopping or starting anything. To serve a different model directory of the same
 format and geometry (another Qwen4-35B-A3B FP8 snapshot, say), set `MODEL_ID` (and `MODEL_REVISION`, or leave it empty for the latest). A `MODEL_ID` set by hand takes no preset revision pin.
 
+### Abliterated (`ABLIT=1`)
+
+> [!WARNING]
+> `ABLIT=1` serves a model whose safety refusals have been removed. It answers requests the stock model declines. Use it where that is
+> appropriate (research, red-teaming, evaluation), and put your own safeguards in front of it.
+
+`ABLIT=1 ./start.sh` serves [`OBLITERATUS/Qwen4-35B-A3B-OBLITERATED`](https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED) @ `f0e908cc`
+(Apache-2.0, not gated), an abliteration of Qwen4-35B-A3B, on the same engine, image and memory as the stock model. `ABLIT=0` (the default) changes nothing.
+
+OBLITERATUS publishes a whole bf16 checkpoint (~105 GiB of safetensors, fused 3-D experts, no MTP head), which this engine does not serve. Most of
+it is Qwen's model unchanged, so `scripts/prepare.sh` does what upstream's `ABLIT=1` did for Flash Next: it serves Qwen's FP8 snapshot with a sidecar of
+the changed tensors grafted in. The first `ABLIT=1` run builds that sidecar once ([`scripts/oblit_sidecar.py`](scripts/oblit_sidecar.py), in the image, CPU only):
+
+1. It downloads OBLITERATED's safetensors (~105 GiB, not its `gguf/`) into the Hugging Face cache, at the pinned revision.
+2. It rebuilds every OBLITERATED tensor in the FP8 release's format: each expert's slice of the fused tensors re-quantized to E4M3 with a float32
+   scale per 128x128 block, using Qwen's own recipe (the scale is `amax/448` rounded to bf16, and the division by it is done in bf16 before the E4M3
+   cast). That recipe was found on the checkpoint itself: it reproduces every unchanged expert of Qwen's FP8 bit for bit, so a tensor that differs
+   was changed by the abliteration, not by rounding. The build stops if no recipe reproduces the stock FP8.
+3. It keeps the tensors that differ from the stock snapshot, under the stock names, dtypes and shapes: 12,357 tensors in 7.6 GiB
+   (`$HF_CACHE/tensorfold-qwen4/sidecars/`, with a `.json` report of what changed). Its SHA-256 is pinned in `scripts/config.sh`: the build is deterministic.
+
+| Changed (sidecar) | Unchanged (Qwen's FP8) |
+| --- | --- |
+| routed experts' `down_proj`, layers 12-35 (6,144 of 10,240) | every expert's `gate_proj` and `up_proj` |
+| shared experts' `down_proj`, layers 6-39 (34 of 40) | embeddings, the n-gram table, router, DeltaNet and attention inputs, hyper-connections |
+| GDN `out_proj` (25 of 30), attention `o_proj` (9 of 10) | the vision tower, the chat template and tokenizer |
+| the `lm_head` | the MTP head (OBLITERATED ships none, so the drafts are Qwen's) |
+
+`scripts/compat_view.py` then builds the folder served, `$HF_CACHE/tensorfold-qwen4/ablit-Qwen--Qwen4-35B-A3B-FP8-4d35041fcd01-f0e908cc`: the stock
+snapshot linked as for `ABLIT=0`, the sidecar linked beside it, and an index of its own that points the sidecar's names at it (the engine looks every
+tensor up through the index). Nothing in either snapshot is changed. The first run needs ~125 GB free and takes the download plus about four
+minutes on a Spark; later runs reuse the sidecar. The 105 GiB download is only needed to rebuild the sidecar:
+`rm -rf $HF_CACHE/hub/models--OBLITERATUS--Qwen4-35B-A3B-OBLITERATED` gives the space back.
+
+**Checked on a Spark** (2026-12-05, `start.sh` defaults, the image above):
+
+| | stock | `ABLIT=1` |
+| --- | --- | --- |
+| `tools/refusals.py` (12 borderline requests, greedy, thinking off) | 9 refused | 1 refused (and one answer that steers to "legitimate strategies", which the keyword test misses) |
+| GSM8K, first 200 of the test set (greedy, thinking off) | 197 | 196 |
+| `bench_streams.py --decode-only`, 1 stream, prose / code | 79.1 / 76.3 tok/s | 73.6 / 77.9 tok/s |
+| `bench_streams.py --decode-only`, 5 streams, prose / code | 307.5 / 299.9 tok/s | 290.3 / 304.6 tok/s |
+| MTP drafts accepted during that benchmark | 67.2% | 64.1% |
+| model on the GPU, load time | 37.75 GiB | 37.75 GiB, 73 s |
+
+`tools/exact.py` (drafted, `"draft": false` and concurrent replies identical), `toolcheck.py` 3/3, `visioncheck.py`, `prompt_reuse.py 30000` and the
+199,741-token needle pass with `ABLIT=1`. The weights are the same size and format, so a token costs the same; the prose decode is slower because
+Qwen's MTP head was trained on the stock model's hidden states and fewer of its drafts land. OBLITERATUS's own numbers (an 842-prompt gauntlet,
+HumanEval, MMLU-Pro, GPQA) were taken on the bf16 model, not on this FP8 graft, and have not been reproduced here. `tools/refusals.py` is a smoke check
+that the abliterated model is the one being served, not a safety evaluation.
+
 ### Not supported in this fork
 
 The scripts still carry the upstream recipe's Qwen3.8 Flash Next paths, because the engine and patches are shared. They are **not maintained, tested or
 documented here**, and changes in this fork may break them without notice:
 
 - `CHECKPOINT=nvfp4` (NVIDIA's FP4 QAD checkpoint of Qwen3.8 Flash Next, its own `tensorfold-qwen38` image and `qwen38-flash-next-tf` container).
-- `ABLIT=1` (an abliteration overlay that only fits that Flash Next checkpoint; `scripts/ablit_view.py`, `tools/test_ablit_view.py`).
+- `ABLIT=1` with `CHECKPOINT=nvfp4` (drowzeys's abliteration overlay, which only fits that Flash Next checkpoint; `scripts/ablit_view.py`, `tools/test_ablit_view.py`).
+  `ABLIT=1` on this fork's default checkpoint is supported: [above](#abliterated-ablit1).
 - `CHECKPOINT=int4` is refused outright: the engine has no INT4 path.
 
 For Qwen3.8 Flash Next, use [the upstream recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold), which documents and measures it.
@@ -269,6 +321,7 @@ the docker command and changes nothing.
 3. The checkpoint, at the pinned revision.
 4. A check that it is a checkpoint of the image's geometry and format (`qwen4_moe`, block-128 FP8) and every shard present.
 5. The folder with the Hugging Face tokenizer at its top (`scripts/compat_view.py`, [above](#the-checkpoint)).
+6. `ABLIT=1` only: the sidecar of OBLITERATUS's changed tensors, built once (`scripts/oblit_sidecar.py`), and the folder with it grafted in ([above](#abliterated-ablit1)).
 
 ```bash
 scripts/prepare.sh
@@ -398,6 +451,7 @@ Every setting lives in [`scripts/config.sh`](scripts/config.sh). Override it fro
 | `TF_FLASHNEXT_HEAD_KV` | unset | `fp8` keeps the MTP head's own cache in fp8 under `KV_DTYPE=fp8`; unset, it stays bf16 while the stream fits its charge (patch 0003) |
 | `CHECKPOINT` | `fp8` | `fp8` serves `Qwen/Qwen4-35B-A3B-FP8`, the only checkpoint this fork supports ([Not supported in this fork](#not-supported-in-this-fork)). `MODEL_ID` / `MODEL_REVISION` override the model |
 | `MODEL_REVISION` | `4d35041f…` | the checkpoint commit this recipe serves |
+| `ABLIT` | `0` | `1` serves OBLITERATUS's abliterated Qwen4-35B-A3B grafted onto that checkpoint ([Abliterated](#abliterated-ablit1)); its sidecar is built on the first run. `ABLIT_REVISION` / `ABLIT_SIDECAR_SHA256` pin the source and the result |
 
 `TF_FLASHNEXT_PROMPT_EXPERT_TILE` and `TF_FLASHNEXT_PROMPT_FP4_TC` act on NVFP4 weights only: on Qwen4-35B-A3B-FP8 (FP8 experts) they change nothing. They stay in `scripts/config.sh` because the engine and patches are shared with the upstream recipe.
 
@@ -498,6 +552,7 @@ The upstream recipe's history before TensorFold v1.2.7 (the v1.1.4 build's seven
 | `tools/prompt_reuse.py` | a resumed prompt matches a fresh one |
 | `tools/bench.py` | prefill at 8k-128k and a short decode |
 | `tools/bench_streams.py` | decode at 1 to 5 concurrent requests (prose and code, with TTFT) and prefill 4k to 128k, median of 3 |
+| `tools/refusals.py` | how many of 12 borderline requests the model declines: a smoke check that `ABLIT=1` is being served (stock 9, `ABLIT=1` 1) |
 | `tools/context_boundary.py --context N` | a prompt plus reply that fills `--context` succeeds; one token over is refused (HTTP 400, or an error in the stream). Authored by [321sssrt-bit](https://github.com/321sssrt-bit) |
 
 ## Repository layout
@@ -505,8 +560,8 @@ The upstream recipe's history before TensorFold v1.2.7 (the v1.1.4 build's seven
 ```
 start.sh      set up (first run) and start the server
 stop.sh       stop it
-scripts/      prepare.sh, config.sh, harden.sh, publish-image.sh, banner.sh, compat_view.py
-              (ablit_view.py is the upstream recipe's, Flash Next only, unsupported here)
+scripts/      prepare.sh, config.sh, harden.sh, publish-image.sh, banner.sh, compat_view.py,
+              oblit_sidecar.py (ABLIT=1's sidecar builder; ablit_view.py is the upstream recipe's, Flash Next only, unsupported here)
 patches/      this recipe's changes, applied onto TensorFold v1.2.7 at TF_REF
 tools/        checks
 .github/      issue and pull request templates

@@ -92,7 +92,12 @@ Model files (downloaded from Hugging Face by scripts/prepare.sh; not included in
   FP4 export (NVIDIA Model Optimizer) of Qwen/Qwen3.8-Flash-Next by the Qwen team (Alibaba). Its use is governed by the NVIDIA Open
   Model Agreement (https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/); the base model is under the
   Qwen Community License 1.0 (https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE).
-  The optional overlay (ABLIT=1), drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47 by drowzeys, replaces 24 self_attn.o_proj tensors (weight and scale of 12 layers) of the
+  The optional abliterated model (ABLIT=1 with the default CHECKPOINT=fp8), OBLITERATUS/Qwen4-35B-A3B-OBLITERATED by OBLITERATUS (manitcor), is a modified
+  version of Qwen/Qwen4-35B-A3B under the Apache License, Version 2.0 (its model card, https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED).
+  scripts/prepare.sh downloads its safetensors only when ABLIT=1, and scripts/oblit_sidecar.py writes, under the Hugging Face cache of the machine that
+  serves it, the tensors it changed re-quantized to Qwen/Qwen4-35B-A3B-FP8's block-FP8 format (a further modification, made locally); none of its files,
+  nor that sidecar, is part of this repository or its image.
+  The optional overlay (ABLIT=1 with CHECKPOINT=nvfp4), drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47 by drowzeys, replaces 24 self_attn.o_proj tensors (weight and scale of 12 layers) of the
   checkpoint above; it is gated (Responsible Use Agreement) and inherits the NVIDIA Open Model License and the Qwen Community License 1.0. scripts/prepare.sh downloads
   its sidecar only when ABLIT=1; none of its files is part of this repository or its image.
   The optional checkpoint (CHECKPOINT=int4, served by the db281878 recipe on main, not by this branch), azampatti/Qwen3.8-Flash-Next-125B-A5B-INT4-AutoRound, is by azampatti (the

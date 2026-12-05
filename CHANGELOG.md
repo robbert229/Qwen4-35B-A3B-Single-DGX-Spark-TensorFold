@@ -9,6 +9,23 @@ Qwen4-35B-A3B builds on.
 
 ## Unreleased
 
+**2026-12-05: `ABLIT=1` serves OBLITERATUS's abliterated Qwen4-35B-A3B (new, off by default).**
+`ABLIT=1` on the default checkpoint grafts [`OBLITERATUS/Qwen4-35B-A3B-OBLITERATED`](https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED) @ `f0e908cc`
+(Apache-2.0, not gated) onto `Qwen/Qwen4-35B-A3B-FP8`, the way upstream's `ABLIT=1` grafted drowzeys's overlay onto Flash Next. OBLITERATED is a whole bf16
+checkpoint with fused experts the engine does not serve, so the first run downloads its ~105 GiB of safetensors and builds a sidecar in the image
+(`scripts/oblit_sidecar.py`, about four minutes on a Spark): every tensor rebuilt in the FP8 release's format and the ones that differ kept, 12,357 tensors
+in 7.6 GiB (routed experts' `down_proj` of layers 12-35, shared experts' `down_proj` of 6-39, 25 GDN `out_proj`, 9 attention `o_proj`, the `lm_head`).
+Qwen's FP8 recipe was recovered from the checkpoint (the scale `amax/448` rounded to bf16, the division done in bf16 before E4M3) and reproduces every unchanged
+expert bit for bit; the build stops if it does not. The sidecar's SHA-256 is pinned (two builds were byte-identical). `scripts/compat_view.py` takes the sidecar
+as an optional third argument: the folder served links the stock snapshot, links the sidecar, and has an index of its own that points the sidecar's names
+at it; it refuses a sidecar with a name, dtype or shape the snapshot does not have, an expert weight without its scale, or a name that sorts after a
+stock shard. Same Spark, `start.sh` defaults, against stock: `tools/refusals.py` (new) 1 of 12 borderline requests refused against 9, GSM8K (first 200,
+greedy, thinking off) 196 against 197, one stream decodes 73.6 / 77.9 tok/s prose / code against 79.1 / 76.3 (MTP drafts accepted 64.1% against 67.2%:
+Qwen's MTP head drafts for a changed model), five streams 290.3 / 304.6 against 307.5 / 299.9, the same 37.75 GiB model; `exact.py`, `toolcheck.py` 3/3,
+`visioncheck.py`, `prompt_reuse.py 30000` and the 199,741-token needle pass. `ABLIT=0` changes nothing (the same folder, command and prepared-state marker).
+`ABLIT=1` with `CHECKPOINT=nvfp4` still serves the Keys overlay (unsupported here). Tests: `tools/test_compat_view.py` (offline),
+`tools/test_oblit_sidecar.py` (offline, in the image: needs torch).
+
 **2026-12-04: patch 0017: the bf16 dense projections in MXFP8 (`TF_FLASHNEXT_DENSE_MXFP8`, the recipe's default `1`).**
 A one-stream decode profile (nsys, 29.4 ms a token without drafts, 1,115 kernels, launch gaps about 0.3 us) put 85% of the time in projections already at
 205-240 GB/s: Qwen's FP8 release keeps every dense projection and the `lm_head` in bf16, so one stream reads about as many bytes a token as Flash Next does.

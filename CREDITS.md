@@ -26,6 +26,11 @@ license files from the pinned checkout.
   numbers it scores 91.5% on GPQA Diamond and 88.7% on ToolEvalBench against 92.2% and 89.4% for bf16 (its model card, not measured here). Used under the
   [NVIDIA Open Model Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/); the base model's
   Qwen Community License 1.0 applies as well.
+- **OBLITERATUS** ([OBLITERATUS](https://huggingface.co/OBLITERATUS); authored by manitcor, per its `PROVENANCE.json`): the abliterated Qwen4-35B-A3B that `ABLIT=1` serves,
+  [`OBLITERATUS/Qwen4-35B-A3B-OBLITERATED`](https://huggingface.co/OBLITERATUS/Qwen4-35B-A3B-OBLITERATED) (Apache-2.0): iterative representation surgery on the
+  weights that write the residual stream (in layers 6-39) and an output-only edit of the `lm_head`, made from `Qwen/Qwen4-35B-A3B`. Not part of this repository: `scripts/prepare.sh`
+  downloads its bf16 safetensors when `ABLIT=1`, and `scripts/oblit_sidecar.py` (this fork's own, using none of its scripts) re-quantizes the tensors it changed into the
+  FP8 release's format on the machine that serves it.
 - **drowzeys** ([drowzeys](https://huggingface.co/drowzeys)): the Keys house-qsa abliteration overlay for the NVIDIA checkpoint (upstream's `ABLIT=1`, not supported in this fork),
   [`drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47`](https://huggingface.co/drowzeys/keys-Qwen3.8-Flash-Next-NVFP4-FP4-QAD-house-qsa-L3-47): the requantized
   `self_attn.o_proj` weights of 12 layers that `ABLIT=1` grafts onto the checkpoint. Gated; its license is NVIDIA's and the Qwen license. Not part of this repository:
