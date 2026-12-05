@@ -8,7 +8,9 @@
 #   3. the checkpoint in the Hugging Face cache (~57 GiB for the Qwen FP8 default, ~96 GiB for CHECKPOINT=nvfp4), at its pinned revision
 #   4. verify it: every shard its index names is there, and it is a checkpoint format this engine serves (Qwen4 block-128 FP8, ModelOpt NVFP4 or GPTQ int4)
 #   5. Qwen4 only: the checkpoint folder with the Hugging Face tokenizer of tokenizer-compat/ at its top (scripts/compat_view.py)
-#   6. ABLIT=1 only: the Keys overlay's sidecar (~190 MB, gated) and the checkpoint folder with it grafted in (scripts/ablit_view.py)
+#   6. ABLIT=1 only: the abliteration sidecar and the checkpoint folder with it grafted in. Qwen4: OBLITERATUS's bf16 checkpoint
+#      (~105 GiB, once) re-quantized to the FP8 release's format in the image, the tensors that differ kept (scripts/oblit_sidecar.py),
+#      grafted by scripts/compat_view.py; nvfp4: the Keys overlay's sidecar (~190 MB, gated), scripts/ablit_view.py
 # ./start.sh runs this by itself when needed. Safe to re-run: every step skips work that is already done.
 # Pass --rebuild to rebuild the image from scratch.
 set -euo pipefail
@@ -308,7 +310,42 @@ if [[ "$GEOMETRY" == qwen4-35b-a3b ]]; then
   log "Checkpoint folder OK ($view_sub): $info"
 fi
 
-if [[ "$ABLIT" == 1 ]]; then
+if [[ "$ABLIT" == 1 && "$GEOMETRY" == qwen4-35b-a3b ]]; then
+  side="$HF_CACHE/$(ablit_sidecar_sub)"
+  if [[ -s "$side" && -f "$side.sha256" && ( -z "$ABLIT_SIDECAR_SHA256" || "$(cat "$side.sha256")" == "$ABLIT_SIDECAR_SHA256" ) ]]; then
+    log "ABLIT=1: sidecar $(ablit_sidecar_sub) already built ($(du -h "$side" | cut -f1))"
+  else
+    warn "ABLIT=1: $ABLIT_ID has had safety refusals removed. Building its sidecar once: its ~${ABLIT_GIB} GiB of bf16 safetensors" \
+         "are downloaded (not its gguf/), re-quantized to the FP8 release's format in the image, and the tensors that differ kept (~7.6 GiB)."
+    src="$(ablit_cache_dir)/snapshots/$ABLIT_REVISION"
+    have=$(free_gb "$HF_CACHE")
+    [[ -f "$src/model.safetensors.index.json" ]] || (( have >= ABLIT_GIB + 20 )) ||
+      die "only ${have} GB free under $HF_CACHE: ABLIT=1 needs ~$((ABLIT_GIB + 20)) GB once (the ${ABLIT_GIB} GiB source and the sidecar)"
+    log "Downloading $ABLIT_ID @ ${ABLIT_REVISION:0:8} (model*: the safetensors and their index), a while at first"
+    if ! download "$ABLIT_ID" "$ABLIT_REVISION" "model*"; then
+      [[ -f "$src/model.safetensors.index.json" ]] || die "$ABLIT_ID: the download failed"
+      warn "$ABLIT_ID: could not reach Hugging Face; using the snapshot already here (${ABLIT_REVISION:0:8})"
+    fi
+    [[ -f "$src/model.safetensors.index.json" ]] || die "$ABLIT_ID: no snapshot at $src after the download"
+    mkdir -p "$(dirname "$side")"
+    rm -f -- "$side" "$side.json" "$side.sha256" "$(dirname "$side")"/.oblit-*   # an interrupted build's leftovers (prepare.lock is held)
+    log "Building the sidecar (scripts/oblit_sidecar.py in $IMAGE, CPU only, a few minutes)"
+    docker run --rm --user "$(id -u):$(id -g)" --network none --entrypoint python -e HOME=/tmp \
+      -v "$HF_CACHE":/hf -v "$PWD/scripts/oblit_sidecar.py":/recipe/oblit_sidecar.py:ro "$IMAGE" -I /recipe/oblit_sidecar.py \
+      "/hf/${snap#"$HF_CACHE"/}" "/hf/${src#"$HF_CACHE"/}" "/hf/$(ablit_sidecar_sub)" || die "could not build the ABLIT=1 sidecar"
+    sum=$(sha256sum "$side" | cut -d' ' -f1)
+    if [[ -n "$ABLIT_SIDECAR_SHA256" && "$sum" != "$ABLIT_SIDECAR_SHA256" ]]; then
+      mv -f -- "$side" "$side.mismatch"
+      die "the sidecar's SHA-256 is $sum, not the pinned $ABLIT_SIDECAR_SHA256 (kept as $side.mismatch; ABLIT_SIDECAR_SHA256= skips the check)"
+    fi
+    printf '%s\n' "$sum" > "$side.sha256"
+    log "ABLIT=1 sidecar OK ($(du -h "$side" | cut -f1), sha256 ${sum:0:16}); the ${ABLIT_GIB} GiB source is only needed to rebuild it:" \
+        "rm -rf $(ablit_cache_dir) gives the space back"
+  fi
+  python3 -I scripts/compat_view.py "$snap" "$HF_CACHE/$(ablit_view_sub)" "$side" || die "could not build the ABLIT=1 checkpoint folder"
+  info=$(python3 -I -c "$CHECK_PY" "$HF_CACHE/$(ablit_view_sub)" "$GEOMETRY" 2>&1) || die "the checkpoint at $HF_CACHE/$(ablit_view_sub) is not ready: $info"
+  log "ABLIT=1 checkpoint OK ($(ablit_view_sub)): $info"
+elif [[ "$ABLIT" == 1 ]]; then
   warn "ABLIT=1: $ABLIT_ID is gated and its model has had safety refusals removed. Accept its terms at" \
        "https://huggingface.co/$ABLIT_ID while logged in, with a read token for that account: export HF_TOKEN=hf_... or hf auth login."
   side_snap="$(ablit_cache_dir)/snapshots/$ABLIT_REVISION"
